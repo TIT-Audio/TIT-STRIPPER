@@ -2,7 +2,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
 #include "Parameters.h"
-#include "SpectrumAnalyzer.h"
+#include "TitSpectrum.h"
 
 class TitCompProcessor : public juce::AudioProcessor
 {
@@ -42,7 +42,7 @@ public:
     std::atomic<float> grDb { 0.f };              // reducción de ganancia actual (dB, >= 0)
     std::atomic<float> inDb { -120.f }, outDb { -120.f };   // picos de entrada y salida (dBFS)
     std::atomic<bool> extScActive { false };
-    SpectrumAnalyzer analyzerPre, analyzerPost;
+    titspec::StereoFeed analyzerPre, analyzerPost;   // el motor calibrado (igual que TIT METER) corre en la interfaz
 
 private:
     static constexpr int kChunk = 32;

@@ -45,7 +45,7 @@ target_sources(TITSTRIPPER PRIVATE
     q/PluginProcessor.cpp
     q/PluginEditor.cpp)
 
-# SpectrumAnalyzer.h, Biquad.h, EqBand.h y CutTable.h son comunes a los modulos
+# TitSpectrum.h, Biquad.h, EqBand.h y CutTable.h son comunes a los modulos
 target_include_directories(TITSTRIPPER PRIVATE common)
 
 target_compile_definitions(TITSTRIPPER PUBLIC

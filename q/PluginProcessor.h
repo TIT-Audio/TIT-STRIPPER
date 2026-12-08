@@ -2,7 +2,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
 #include "Parameters.h"
-#include "SpectrumAnalyzer.h"
+#include "TitSpectrum.h"
 #include "ClickConfig.h"
 #include "LinearPhaseEngine.h"
 
@@ -41,7 +41,7 @@ public:
     // cuánto está actuando la dinámica en cada banda (0..1); la interfaz lo lee para mover la curva
     std::array<std::atomic<float>, titq::kNumBands> dynAmount {};
     // analizador FFT (entrada y salida) y estado de la entrada de sidechain externa
-    SpectrumAnalyzer analyzerPre, analyzerPost;
+    titspec::StereoFeed analyzerPre, analyzerPost;   // el motor calibrado (igual que TIT METER) corre en la interfaz
     std::atomic<bool> extScActive { false };
 
     // comportamiento configurable de clics (se carga del preset .json marcado como Default)

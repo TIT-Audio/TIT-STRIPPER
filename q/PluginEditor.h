@@ -102,7 +102,7 @@ private:
     int findNode (juce::Point<float> p) const;
     void setParam (const juce::String& id, float realValue);
     void toggleParam (const juce::String& id);
-    void buildSpectrumPaths (const std::array<float, SpectrumAnalyzer::kBins>& db,
+    void buildSpectrumPaths (const titspec::StereoSpectrum& sp,
                              juce::Path& line, juce::Path& fill) const;
 
     TitQProcessor& proc;
@@ -144,7 +144,9 @@ private:
     bool dragSc = false;
 
     // analizador
-    std::array<float, SpectrumAnalyzer::kBins> preDb, postDb, scratchDb;
+    titspec::StereoSpectrum specPre, specPost; double specFs = 0;
+    bool specFft = true;                         // FFT (curva) o barritas (RTA), como en TIT METER; se recuerda entre sesiones
+    juce::TextButton specModeBtn { "FFT" };
     int tick = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TitQEditor)

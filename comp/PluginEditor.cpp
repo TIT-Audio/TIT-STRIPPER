@@ -90,7 +90,6 @@ TitCompEditor::TitCompEditor (TitCompProcessor& p) : AudioProcessorEditor (&p), 
 {
     setLookAndFeel (&laf);
     background = juce::ImageCache::getFromMemory (BinaryData::background_jpg, BinaryData::background_jpgSize);
-    preDb.fill (-120.f); postDb.fill (-120.f); scratchDb.fill (-120.f);
 
     osBox.addItemList (juce::StringArray { "OS: Off", "OS: 2x", "OS: 4x", "OS: 8x" }, 1);
     modeBox.addItemList (modeNames(), 1);
@@ -166,6 +165,13 @@ TitCompEditor::TitCompEditor (TitCompProcessor& p) : AudioProcessorEditor (&p), 
     setResizeLimits (880, 491, 1376, 768);
     getConstrainer()->setFixedAspectRatio (1376.0 / 768.0);
     setSize (1100, 614);
+    {   // analizador: FFT (curva) o barritas (RTA); la eleccion se recuerda
+        const auto f = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("TIT Audio").getChildFile ("TITSTRIPPER_analyzer.txt");
+        specFft = ! (f.existsAsFile() && f.loadFileAsString().trim() == "bars");
+        specModeBtn.setButtonText (specFft ? "FFT" : "RTA"); specModeBtn.setTooltip ("Analizador: FFT (curva) o RTA (barritas)");
+        specModeBtn.onClick = [this, f] { specFft = ! specFft; specModeBtn.setButtonText (specFft ? "FFT" : "RTA"); f.getParentDirectory().createDirectory(); f.replaceWithText (specFft ? "fft" : "bars"); repaint(); };
+        addAndMakeVisible (specModeBtn);
+    }
     startTimerHz (60);
 }
 
@@ -463,12 +469,10 @@ void TitCompEditor::timerCallback()
 
     if ((++tick & 1) == 0)
     {
-        proc.analyzerPre.computeDb (scratchDb);
-        for (size_t i = 0; i < preDb.size(); ++i)
-            preDb[i] += (scratchDb[i] > preDb[i] ? 0.6f : 0.15f) * (scratchDb[i] - preDb[i]);
-        proc.analyzerPost.computeDb (scratchDb);
-        for (size_t i = 0; i < postDb.size(); ++i)
-            postDb[i] += (scratchDb[i] > postDb[i] ? 0.6f : 0.15f) * (scratchDb[i] - postDb[i]);
+        const double sr = proc.currentSampleRate.load();
+        if (sr != specFs) { specFs = sr; specPre.prepare (sr); specPost.prepare (sr); }
+        specPre.feed (proc.analyzerPre);  specPre.update (17.f / 30.f);     // misma caida que TIT METER con Release 1000 ms (17 dB/s)
+        specPost.feed (proc.analyzerPost); specPost.update (17.f / 30.f);
     }
 
     const float gr = proc.grDb.load();
@@ -597,43 +601,40 @@ void TitCompEditor::mouseDoubleClick (const juce::MouseEvent& e)
 }
 
 // ---------- analizador ----------
-void TitCompEditor::buildSpectrumPaths (const std::array<float, SpectrumAnalyzer::kBins>& db, juce::Path& line, juce::Path& fill) const
+void TitCompEditor::buildSpectrumPaths (const titspec::StereoSpectrum& sp, juce::Path& line, juce::Path& fill) const
 {
     const float s = (float) scale;
     const auto disp = displayArea();
-    const double fs = proc.currentSampleRate.load();
-    const double binHz = fs / (double) SpectrumAnalyzer::kSize;
     const float bottom = disp.getBottom();
-    bool started = false;
-    float lastX = disp.getX();
-    for (float x = disp.getX(); x <= disp.getRight(); x += 2.f * s)
+    const int nb = sp.numBars(); if (nb < 2 || sp.sampleRate() <= 0.0) return;
+    const auto& ed = sp.edges(); const auto& sm = sp.smooth();
+    auto yOf = [&] (float db, double f) { const float v = db + 4.5f * (float) std::log2 (f / 1000.0);   // inclinacion 4.5 dB/oct
+                                          const float t = juce::jlimit (0.f, 1.f, (v + 100.f) / 85.f);   // -100 dB ... -15 dB
+                                          return bottom - t * disp.getHeight(); };
+    if (specFft)
     {
-        const double f0 = xToFreq (x - s), f1 = xToFreq (x + s);
-        if (f0 >= 0.5 * fs) break;
-        const double b0 = f0 / binHz, b1 = f1 / binHz;
-        float v;
-        if (b1 - b0 < 1.0)
+        bool started = false; float lastX = disp.getX();
+        for (int i = 0; i < nb; ++i)
         {
-            const double b = 0.5 * (b0 + b1);
-            const int i = juce::jlimit (0, SpectrumAnalyzer::kBins - 2, (int) b);
-            const float fr = (float) (b - i);
-            v = db[(size_t) i] * (1.f - fr) + db[(size_t) i + 1] * fr;
+            const double fc = std::sqrt (ed[(size_t) i] * ed[(size_t) i + 1]);
+            const float x = freqToX (fc), y = yOf (sm[(size_t) i], fc);
+            if (! started) { line.startNewSubPath (x, y); fill.startNewSubPath (x, bottom); fill.lineTo (x, y); started = true; }
+            else { line.lineTo (x, y); fill.lineTo (x, y); }
+            lastX = x;
         }
-        else
-        {
-            const int i0 = juce::jmax (0, (int) b0);
-            const int i1 = juce::jmin (SpectrumAnalyzer::kBins - 1, (int) std::ceil (b1));
-            v = -200.f;
-            for (int i = i0; i <= i1; ++i) v = juce::jmax (v, db[(size_t) i]);
-        }
-        v += 4.5f * (float) std::log2 (0.5 * (f0 + f1) / 1000.0);
-        const float t = juce::jlimit (0.f, 1.f, (v + 100.f) / 85.f);
-        const float y = bottom - t * disp.getHeight();
-        if (! started) { line.startNewSubPath (x, y); fill.startNewSubPath (x, bottom); fill.lineTo (x, y); started = true; }
-        else           { line.lineTo (x, y); fill.lineTo (x, y); }
-        lastX = x;
+        if (started) { fill.lineTo (lastX, bottom); fill.closeSubPath(); }
     }
-    if (started) { fill.lineTo (lastX, bottom); fill.closeSubPath(); }
+    else   // barritas (RTA): cada banda de 1/6 de octava es un rectangulo; la linea es el borde superior
+    {
+        for (int i = 0; i < nb; ++i)
+        {
+            const double f0 = ed[(size_t) i], f1 = ed[(size_t) i + 1], fc = std::sqrt (f0 * f1);
+            const float x0 = freqToX (f0) + 0.5f * s, x1 = freqToX (f1) - 0.5f * s; if (x1 <= x0) continue;
+            const float y = yOf (sm[(size_t) i], fc);
+            fill.addRectangle (x0, y, x1 - x0, bottom - y);
+            line.startNewSubPath (x0, y); line.lineTo (x1, y);
+        }
+    }
 }
 
 // ---------- dibujo ----------
@@ -660,8 +661,8 @@ void TitCompEditor::paint (juce::Graphics& g)
         juce::Graphics::ScopedSaveState save (g);
         g.reduceClipRegion (disp.toNearestInt());
         juce::Path linePre, fillPre, linePost, fillPost;
-        buildSpectrumPaths (preDb, linePre, fillPre);
-        buildSpectrumPaths (postDb, linePost, fillPost);
+        buildSpectrumPaths (specPre, linePre, fillPre);
+        buildSpectrumPaths (specPost, linePost, fillPost);
         g.setColour (juce::Colours::white.withAlpha (0.06f)); g.fillPath (fillPre);
         g.setColour (juce::Colours::white.withAlpha (0.22f)); g.strokePath (linePre, juce::PathStrokeType (1.f * s));
         g.setColour (kPink.withAlpha (0.16f)); g.fillPath (fillPost);
@@ -874,6 +875,7 @@ void TitCompEditor::resized()
     savePresetBtn.setBounds (S (829), S (12), S (62), S (26));
     presetMenuBtn.setBounds (S (895), S (12), S (44), S (26));
     dbBox.setBounds     (S (950), S (12), S (80),  S (26));
+    { const auto d = displayArea(); specModeBtn.setBounds ((int) d.getX() + S (10), (int) d.getY() + S (10), S (48), S (22)); }
     colorBtn.setBounds  (S (1036), S (12), S (60), S (26));
 
     for (int i = 0; i < titc::kNumBands; ++i)

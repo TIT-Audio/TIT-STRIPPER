@@ -1,7 +1,7 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "GateCore.h"
-#include "SpectrumAnalyzer.h"
+#include "TitSpectrum.h"
 
 namespace titg
 {
@@ -41,7 +41,7 @@ public:
     std::atomic<float> grDb { 0.f };                       // atenuacion actual (dB, >= 0)
     std::atomic<float> inDb { -120.f }, keyDb { -120.f };  // picos de entrada y de la senal de deteccion (dBFS)
     std::atomic<bool> extScActive { false };
-    SpectrumAnalyzer analyzerPre, analyzerPost;            // senal de deteccion sin filtrar / filtrada (HP, LP y EQ)
+    titspec::StereoFeed analyzerPre, analyzerPost;            // senal de deteccion sin filtrar / filtrada (HP, LP y EQ)
     std::atomic<double> currentSampleRate { 44100.0 };
 
 private:

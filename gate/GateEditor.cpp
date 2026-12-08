@@ -71,7 +71,17 @@ GateEditor::Laf::Laf()
 class ScEqView : public juce::Component, private juce::Timer
 {
 public:
-    explicit ScEqView (GateProcessor& p) : proc (p) { startTimerHz (30); }
+    explicit ScEqView (GateProcessor& p) : proc (p)
+    {
+        // analizador: FFT (curva) o barritas (RTA); la eleccion se recuerda
+        const auto f = modeFile();
+        specFft = ! (f.existsAsFile() && f.loadFileAsString().trim() == "bars");
+        modeBtn.setButtonText (specFft ? "FFT" : "RTA"); modeBtn.setTooltip ("Analizador: FFT (curva) o RTA (barritas)");
+        modeBtn.onClick = [this] { specFft = ! specFft; modeBtn.setButtonText (specFft ? "FFT" : "RTA"); const auto ff = modeFile(); ff.getParentDirectory().createDirectory(); ff.replaceWithText (specFft ? "fft" : "bars"); repaint(); };
+        addAndMakeVisible (modeBtn);
+        startTimerHz (30);
+    }
+    void resized() override { const float s = (float) (getWidth() / 980.0); modeBtn.setBounds (juce::roundToInt (6.f * s), juce::roundToInt (6.f * s), juce::roundToInt (46.f * s), juce::roundToInt (22.f * s)); }
     ~ScEqView() override { stopTimer(); }
 
     void paint (juce::Graphics& g) override
@@ -87,8 +97,8 @@ public:
             juce::Graphics::ScopedSaveState save (g);
             g.reduceClipRegion (r.toNearestInt());
             juce::Path lp, fp, lq, fq;
-            buildPath (preDb, lp, fp);
-            buildPath (postDb, lq, fq);
+            buildPath (specPre, lp, fp);
+            buildPath (specPost, lq, fq);
             g.setColour (juce::Colours::white.withAlpha (0.06f)); g.fillPath (fp);
             g.setColour (juce::Colours::white.withAlpha (0.22f)); g.strokePath (lp, juce::PathStrokeType (1.f * s));
             g.setColour (kPink.withAlpha (0.16f)); g.fillPath (fq);
@@ -206,7 +216,9 @@ private:
     static constexpr int kNodes = 5;
     static constexpr float kRange = 18.f;
     GateProcessor& proc;
-    std::array<float, SpectrumAnalyzer::kBins> preDb {}, postDb {}, scratch {};
+    titspec::StereoSpectrum specPre, specPost; double specFs = 0; bool specFft = true;
+    juce::TextButton modeBtn { "FFT" };
+    static juce::File modeFile() { return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("TIT Audio").getChildFile ("TITSTRIPPER_analyzer.txt"); }
     int dragNode = -1;
 
     float freqToX (float f) const { const auto r = getLocalBounds().toFloat(); return r.getX() + r.getWidth() * (float) (std::log (f / 20.0) / std::log (21000.0 / 20.0)); }
@@ -265,51 +277,49 @@ private:
         if (auto* p = proc.apvts.getParameter (id)) if ((p->getValue() > 0.5f) != v) p->setValueNotifyingHost (v ? 1.f : 0.f);
     }
 
-    void buildPath (const std::array<float, SpectrumAnalyzer::kBins>& db, juce::Path& line, juce::Path& fill) const
+    void buildPath (const titspec::StereoSpectrum& sp, juce::Path& line, juce::Path& fill) const
     {
         const auto r = getLocalBounds().toFloat();
         const float s = (float) (r.getWidth() / 980.0);
-        const double fs = proc.currentSampleRate.load();
-        const double binHz = fs / (double) SpectrumAnalyzer::kSize;
         const float bottom = r.getBottom();
-        bool started = false;
-        float lastX = r.getX();
-        for (float x = r.getX(); x <= r.getRight(); x += 2.f * s)
+        const int nb = sp.numBars(); if (nb < 2 || sp.sampleRate() <= 0.0) return;
+        const auto& ed = sp.edges(); const auto& sm = sp.smooth();
+        auto yOf = [&] (float db, double f) { const float v = db + 4.5f * (float) std::log2 (f / 1000.0);   // inclinacion de 4.5 dB/oct: ruido rosa se ve plano
+                                              const float t = juce::jlimit (0.f, 1.f, (v + 100.f) / 85.f);
+                                              return bottom - t * r.getHeight(); };
+        if (specFft)
         {
-            const double f0 = xToFreq (x - s), f1 = xToFreq (x + s);
-            if (f0 >= 0.5 * fs) break;
-            const double b0 = f0 / binHz, b1 = f1 / binHz;
-            float v;
-            if (b1 - b0 < 1.0)
+            bool started = false; float lastX = r.getX();
+            for (int i = 0; i < nb; ++i)
             {
-                const double b = 0.5 * (b0 + b1);
-                const int i = juce::jlimit (0, SpectrumAnalyzer::kBins - 2, (int) b);
-                const float fr = (float) (b - i);
-                v = db[(size_t) i] * (1.f - fr) + db[(size_t) i + 1] * fr;
+                const double fc = std::sqrt (ed[(size_t) i] * ed[(size_t) i + 1]);
+                const float x = freqToX ((float) fc), y = yOf (sm[(size_t) i], fc);
+                if (! started) { line.startNewSubPath (x, y); fill.startNewSubPath (x, bottom); fill.lineTo (x, y); started = true; }
+                else           { line.lineTo (x, y); fill.lineTo (x, y); }
+                lastX = x;
             }
-            else
-            {
-                const int i0 = juce::jmax (0, (int) b0), i1 = juce::jmin (SpectrumAnalyzer::kBins - 1, (int) std::ceil (b1));
-                v = -200.f;
-                for (int i = i0; i <= i1; ++i) v = juce::jmax (v, db[(size_t) i]);
-            }
-            v += 4.5f * (float) std::log2 (0.5 * (f0 + f1) / 1000.0);   // inclinacion de 4.5 dB/oct: ruido rosa se ve plano
-            const float t = juce::jlimit (0.f, 1.f, (v + 100.f) / 85.f);
-            const float y = bottom - t * r.getHeight();
-            if (! started) { line.startNewSubPath (x, y); fill.startNewSubPath (x, bottom); fill.lineTo (x, y); started = true; }
-            else           { line.lineTo (x, y); fill.lineTo (x, y); }
-            lastX = x;
+            if (started) { fill.lineTo (lastX, bottom); fill.closeSubPath(); }
         }
-        if (started) { fill.lineTo (lastX, bottom); fill.closeSubPath(); }
+        else   // barritas (RTA): cada banda de 1/6 de octava es un rectangulo
+        {
+            for (int i = 0; i < nb; ++i)
+            {
+                const double f0 = ed[(size_t) i], f1 = ed[(size_t) i + 1], fc = std::sqrt (f0 * f1);
+                const float x0 = freqToX ((float) f0) + 0.5f * s, x1 = freqToX ((float) f1) - 0.5f * s; if (x1 <= x0) continue;
+                const float y = yOf (sm[(size_t) i], fc);
+                fill.addRectangle (x0, y, x1 - x0, bottom - y);
+                line.startNewSubPath (x0, y); line.lineTo (x1, y);
+            }
+        }
     }
 
     void timerCallback() override
     {
         if (! isShowing()) return;
-        proc.analyzerPre.computeDb (scratch);
-        for (size_t i = 0; i < preDb.size(); ++i) preDb[i] = scratch[i];
-        proc.analyzerPost.computeDb (scratch);
-        for (size_t i = 0; i < postDb.size(); ++i) postDb[i] = scratch[i];
+        const double sr = proc.currentSampleRate.load();
+        if (sr != specFs) { specFs = sr; specPre.prepare (sr); specPost.prepare (sr); }
+        specPre.feed (proc.analyzerPre);  specPre.update (17.f / 30.f);     // misma caida que TIT METER con Release 1000 ms (17 dB/s)
+        specPost.feed (proc.analyzerPost); specPost.update (17.f / 30.f);
         repaint();
     }
 };

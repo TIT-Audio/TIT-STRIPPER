@@ -88,7 +88,7 @@ private:
     bool nodeDraggableInGain (int type) const { return type != titq::LowCut && type != titq::HighCut; }
     juce::Point<float> nodePosition (int b) const;
     int findNode (juce::Point<float> p) const;
-    void buildSpectrumPaths (const std::array<float, SpectrumAnalyzer::kBins>& db, juce::Path& line, juce::Path& fill) const;
+    void buildSpectrumPaths (const titspec::StereoSpectrum& sp, juce::Path& line, juce::Path& fill) const;
 
     TitCompProcessor& proc;
     TitLaf laf;
@@ -118,7 +118,9 @@ private:
     float grShown = 0.f, inShown = -120.f, outShown = -120.f;
     int slotMode = -1, slotCount = 8;
 
-    std::array<float, SpectrumAnalyzer::kBins> preDb, postDb, scratchDb;
+    titspec::StereoSpectrum specPre, specPost; double specFs = 0;
+    bool specFft = true;                         // FFT (curva) o barritas (RTA), como en TIT METER; se recuerda entre sesiones
+    juce::TextButton specModeBtn { "FFT" };
     int tick = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TitCompEditor)
