@@ -17,6 +17,35 @@
 #ifndef HFFALL
 #define HFFALL 1.0
 #endif
+// Picos de 7 a 10 kHz: el medidor de referencia marca mas los golpes muy cortos (clics de kick) y menos las eses y el ruido sostenido.
+// Se mide lo "puntiagudo" de la banda (pico de 1 ms frente a la media de 21 ms) y se corrige solo el pico, solo en lo no tonal.
+#ifndef HFLO
+#define HFLO 7000.0
+#define HFHI 10000.0
+#endif
+#ifndef HFCREST0
+#define HFCREST0 6.5   // dB de cresta o menos: sostenido (eses, ruido)
+#define HFCREST1 10.5  // dB o mas: golpe corto (clic)
+#endif
+#ifndef HFG0A
+#define HFG0A -2.0   // ganancia (dB) en sostenido, banda 7-8 kHz / 8-9 kHz / 9-10 kHz
+#define HFG0B -1.5
+#define HFG0C -1.5
+#define HFG1A 2.0    // ganancia (dB) en golpe corto
+#define HFG1B 3.0
+#define HFG1C 3.5
+#endif
+// Ataque de nota (piano): al arrancar una nota de golpe, el salpicado del ataque baja el "aislamiento" y la subida de musica (w) se dispara ~100 ms (+3 dB de mas).
+// Si la banda sube mas de ONS0 dB frente a hace ~0,17 s Y destaca sobre sus dos vecinas (nota, no golpe de bateria), w se anula en ese instante: lectura de tono, exacta.
+#ifndef ONSLO
+#define ONSLO 350.0
+#define ONSHI 1000.0
+#define ONSRISE0 8.0      // dB de subida: sin efecto por debajo
+#define ONSRISE1 14.0     // dB de subida: efecto completo
+#define ONSPEAK0 5.0      // dB sobre la mejor vecina: sin efecto por debajo
+#define ONSPEAK1 9.0      // dB sobre la mejor vecina: efecto completo
+#define ONSAGE 0.17       // s
+#endif
 namespace titspec {
 
 constexpr double kPi = 3.14159265358979323846;
@@ -34,7 +63,20 @@ public:
         auto mk=[&](const double* need,std::vector<int>& bt){ bt.assign(nb,3); for(int b=0;b<nb;++b){ double bw=edges[b+1]-edges[b]; for(int t=0;t<4;++t){ if(bw*kN[t]/sr>=need[t]){ bt[b]=t; break; } } } };
         static const double needFast[4]={10.0,5.0,1.0,0.0}, needOld[4]={10.0,5.0,5.0,0.0}; mk(needFast,bandTier); mk(needOld,bandTierOld);
         buf.assign(kFft,0.f); pos=0; bars.assign(nb,-120.f); smooth.assign(nb,-120.f); }
-    void push(float x){ buf[pos]=x; pos=(pos+1)%kFft; if(++sinceFast>=hop){ sinceFast=0; fastStep(); } }
+    void push(float x){ buf[pos]=x; pos=(pos+1)%kFft; hfTrack(x); ++nsamp; if(++sinceFast>=hop){ sinceFast=0; fastStep(); } }
+    // cresta de la banda 7-10 kHz: pico de 1 ms / media de 21 ms (dB). Filtro paso banda (RBJ, ~7-10 kHz) y dos medias de potencia.
+    void hfTrack(float x){
+        if(bpInit!=fs){ bpInit=fs; const double f0=std::sqrt(HFLO*HFHI), Q=f0/(HFHI-HFLO), w0=2*kPi*f0/fs, al=std::sin(w0)/(2*Q), a0=1+al;
+            bb0=al/a0; bb2=-al/a0; ba1=-2*std::cos(w0)/a0; ba2=(1-al)/a0; bz1=bz2=0; nwin=std::max(8,(int)std::lround(0.021*fs)); pring.assign((size_t)nwin,0.0); ppos=0; psum=0; e1=0;
+            a1k=1.0-std::exp(-1.0/(0.0005*fs)); msN=std::max(1,(int)std::lround(0.001*fs)); msC=0; for(int i=0;i<kR1;++i) r1[i]=0; r1p=0; }
+        const double y=bb0*x+bz1; bz1=-ba1*y+bz2; bz2=bb2*x-ba2*y; const double p=y*y;
+        psum+=p-pring[(size_t)ppos]; pring[(size_t)ppos]=p; if(++ppos>=nwin) ppos=0;
+        e1+=a1k*(p-e1); if(++msC>=msN){ msC=0; r1[r1p]=e1; r1p=(r1p+1)%kR1; } }
+    double hfFactor(int b,double crest,double w) const { const double fc=std::sqrt(edges[b]*edges[b+1]); if(fc<HFLO||fc>HFHI) return 1.0;
+        const double t=std::max(0.0,std::min(1.0,(crest-HFCREST0)/(HFCREST1-HFCREST0)));
+        const double g0=fc<8000.0?HFG0A:(fc<9000.0?HFG0B:HFG0C), g1=fc<8000.0?HFG1A:(fc<9000.0?HFG1B:HFG1C), gdb=g0+(g1-g0)*t;
+        return 1.0+(std::pow(10.0,gdb/20.0)-1.0)*w; }
+    double hfCrestDb() const { double mx=0; for(int i=0;i<kR1;++i) mx=std::max(mx,r1[i]); const double mean=std::max(psum,0.0)/(double)nwin; return 10.0*std::log10((mx+1e-20)/(mean+1e-20)); }
     int numBars() const { return (int)bars.size(); }
     // calcula las barras (dBFS de pico de sinusoide equivalente) con caida suave
     // Calcula la amplitud lineal por barra (calibrada: un seno de amplitud A marca A).
@@ -42,10 +84,23 @@ public:
     void computeAmp(){
         for(int t=0;t<4;++t) phave[t]=false;
         blendAmp(amp); havePc=true;
+        { const double crest=hfCrestDb(); if((int)wlast.size()==(int)amp.size()) for(size_t b=0;b<amp.size();++b) amp[b]*=hfFactor((int)b,crest,wlast[b]); }
         // los agudos (ventana corta de 21 ms) se miran cada ~5 ms entre cuadros: el golpe de un hi-hat no se pierde entre dos lecturas
         const int nb=(int)bars.size(); if((int)accMax.size()!=nb) accMax.assign(nb,0.0);
         for(int b=0;b<nb;++b){ if(bandTier[b]==0 && accMax[b]>amp[b]) amp[b]=accMax[b]; accMax[b]=0.0; }
+        onsPush();
     }
+    // historial de potencia por banda (de las dos tablas de ventanas) para detectar el arranque de una nota
+    void onsPush(){ if(psOld.empty()||psFast.empty()) return; hist.push_back({nsamp,psOld,psFast});
+        while(hist.size()>2 && (double)(nsamp-hist[1].n)/fs>ONSAGE+0.1) hist.erase(hist.begin()); }
+    double onsFactor(const std::vector<double>& ps,bool isOld,int b) const {
+        const int nb=(int)ps.size(); const double fc=std::sqrt(edges[b]*edges[b+1]); if(fc<ONSLO||fc>ONSHI||hist.empty()) return 1.0;
+        const Hist* h=nullptr; for(size_t i=0;i<hist.size();++i){ if((double)(nsamp-hist[i].n)/fs<=ONSAGE+0.1) { h=&hist[i]; break; } } if(!h) h=&hist.back();
+        const std::vector<double>& pv=isOld?h->o:h->f; if((int)pv.size()!=nb) return 1.0;
+        const double rise=10.0*std::log10((ps[b]+1e-30)/(pv[b]+1e-30));
+        const double nbm=std::max(ps[std::max(0,b-1)],ps[std::min(nb-1,b+1)]); const double pk=10.0*std::log10((ps[b]+1e-30)/(nbm+1e-30));
+        const double a=std::max(0.0,std::min(1.0,(rise-ONSRISE0)/(ONSRISE1-ONSRISE0))), c=std::max(0.0,std::min(1.0,(pk-ONSPEAK0)/(ONSPEAK1-ONSPEAK0)));
+        return 1.0-a*c; }
     void blendAmp(std::vector<double>& outAmp){
         const int nb=(int)bars.size(); std::vector<double> aOld, aFast;
         computeAmpFor(bandTierOld,aOld); computeAmpFor(bandTier,aFast);
@@ -56,12 +111,14 @@ public:
     void fastStep(){
         if(!havePc||bars.empty()) return;
         const int nb=(int)bars.size(); if((int)accMax.size()!=nb) accMax.assign(nb,0.0);
-        phave[0]=false; std::vector<double> a; std::vector<double> keepW=wlast; blendAmp(a); std::vector<double> wn=wlast; wlast=keepW;
+        phave[0]=false; std::vector<double> a; std::vector<double> keepW=wlast; blendAmp(a); std::vector<double> wn=wlast; wlast=keepW; const double crest=hfCrestDb();
         for(int b=0;b<nb;++b) if(bandTier[b]==0){
             double v=a[b];
             // picos rapidos de agudos (eses de la voz): -1,2 dB a partir de ~8,5 kHz, solo en lo no tonal (los tonos siguen exactos)
             if((int)wn.size()==nb){ const double fc=std::sqrt(edges[b]*edges[b+1]); const double sp=std::max(0.0,std::min(1.0,std::log2(fc/8500.0)/0.25));
                 v*=1.0+(std::pow(10.0,-1.2*sp/20.0)-1.0)*wn[b]; }
+            // 7-10 kHz: golpes muy cortos (clics) un poco mas altos y sonido sostenido (eses) un poco mas bajo; solo en lo no tonal (w)
+            if((int)wn.size()==nb) v*=hfFactor(b,crest,wn[b]);
             if(v>accMax[b]) accMax[b]=v; }
     }
     void computeAmpFor(const std::vector<int>& bt,std::vector<double>& out){
@@ -86,7 +143,7 @@ public:
             double ps=psv[b], pk3=pk3v[b], conc=ps>1e-30?std::min(1.0,pk3/ps):1.0;
             double far=0; int nf=0; for(int d=3;d<=5;++d){ if(b-d>=0){ far+=psv[b-d]; ++nf; } if(b+d<nb){ far+=psv[b+d]; ++nf; } }
             far=nf>0?far/nf:0.0; double isoDb=10.0*std::log10((ps+1e-30)/(far+1e-30));
-            double w=std::max(0.0,std::min(1.0,(55.0-isoDb)/20.0));   // musica y ruido: subida completa; tono/barrido casi puros (>55 dB sobre el resto): nada
+            double w=std::max(0.0,std::min(1.0,(55.0-isoDb)/20.0)); w*=onsFactor(psv,&bt==&bandTierOld,b);   // musica y ruido: subida completa; tono/barrido casi puros (>55 dB sobre el resto): nada
             const double M=(double)nbin[b], c0=std::min(1.0,3.0/M), cn=M>3.0?std::max(0.0,(conc-c0)/(1.0-c0)):1.0;   // concentracion normalizada: ruido 0, tono 1
             const double rel=std::max(0.0,std::min(1.0,(M-3.0)/5.0));                                          // pocas bins: no fiable -> solo aislamiento
             double g=1.0+1.07*w*((1.0-rel)+rel*(1.0-cn));
@@ -108,7 +165,7 @@ public:
             const double tl=1.0+(std::pow(10.0,(4.6*tr-6.5*lo-1.6*hf-1.5*top-2.5*kk+midDb-2.0*up5)/20.0)-1.0)*w;
             gv[b]=g*tl; wv[b]=w; }
         // la subida se suaviza entre bandas vecinas: sin saltos de barra a barra (que "se descontrole")
-        wlast=wv;
+        wlast=wv; if(&bt==&bandTierOld) psOld=psv; else psFast=psv;
         for(int b=0;b<nb;++b){ const double gl=gv[std::max(0,b-1)], gr=gv[std::min(nb-1,b+1)], gs0=0.25*gl+0.5*gv[b]+0.25*gr, gs=gv[b]+(gs0-gv[b])*wv[b];
             // energia de la banda repartida con las vecinas (barras menos nerviosas, como la referencia); los tonos puros siguen exactos por pk3
             const double pl=psv[std::max(0,b-1)], pr=psv[std::min(nb-1,b+1)], pm0=SMOOTHA*pl+(1.0-2.0*SMOOTHA)*psv[b]+SMOOTHA*pr, pm=psv[b]+(pm0-psv[b])*wv[b];   // tonos y barridos (w=0): sin repartir, miden lo que son
@@ -128,6 +185,8 @@ public:
             const double fc=std::sqrt(edges[b]*edges[b+1]), rr=std::max(0.0,std::min(1.0,std::log2(fc/500.0)/2.0));
                         const float fb=fallDb;   // misma caida para tonos y musica: Release 1000 ms = 17 dB/s (medido en la referencia)
             smooth[b]=std::max(db,smooth[b]-fb*(float)(1.0+(HFFALL-1.0)*rr)); } }
+    static constexpr int kR1=21; double bpInit=0, bb0=0, bb2=0, ba1=0, ba2=0, bz1=0, bz2=0, psum=0, e1=0, a1k=0, r1[kR1]={}; int nwin=1008, ppos=0, msN=48, msC=0, r1p=0; std::vector<double> pring;
+    struct Hist{ long long n; std::vector<double> o,f; }; std::vector<Hist> hist; std::vector<double> psOld, psFast; long long nsamp=0;
     std::vector<double> wlast; std::vector<double> pc[4]; bool phave[4]={false,false,false,false}; bool havePc=false; std::vector<double> accMax; int sinceFast=0, hop=240;
     void compute(float fallDb=1.5f){ computeAmp(); setFromAmps(amp,fallDb); }
     std::vector<double> amp;
