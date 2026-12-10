@@ -1137,8 +1137,8 @@ void TitQEditor::buildSpectrumPaths (const titspec::StereoSpectrum& sp, juce::Pa
         for (int i = 0; i < nb; ++i)
         {
             const double f0 = ed[(size_t) i], f1 = ed[(size_t) i + 1], fc = std::sqrt (f0 * f1);
-            const float x0 = freqToX (f0) + 0.5f * s, x1 = freqToX (f1) - 0.5f * s; if (x1 <= x0) continue;
-            const float y = yOf (sm[(size_t) i], fc);
+            const float x0 = std::round (freqToX (f0)), x1 = std::round (freqToX (f1)) - std::max (1.f, std::round (s)); if (x1 <= x0) continue;   // pixeles enteros: bandas vecinas parecidas se leen como una sola linea
+            const float y = std::round (yOf (sm[(size_t) i], fc));
             fill.addRectangle (x0, y, x1 - x0, bottom - y);
             line.startNewSubPath (x0, y); line.lineTo (x1, y);
         }
