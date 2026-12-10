@@ -1,4 +1,6 @@
 #include "GateEditor.h"
+#include "TitLang.h"
+static juce::String tr (const char* es, const char* en) { return titlang::tr (es, en); }
 #include <BinaryData.h>
 
 static const juce::Colour kPink  (0xffff2e9a);
@@ -76,7 +78,7 @@ public:
         // analizador: FFT (curva) o barritas (RTA); la eleccion se recuerda
         const auto f = modeFile();
         specFft = ! (f.existsAsFile() && f.loadFileAsString().trim() == "bars");
-        modeBtn.setButtonText (specFft ? "FFT" : "RTA"); modeBtn.setTooltip ("Analizador: FFT (curva) o RTA (barritas)");
+        modeBtn.setButtonText (specFft ? "FFT" : "RTA"); modeBtn.setTooltip (tr ("Analizador: FFT (curva) o RTA (barritas)", "Analyzer: FFT (curve) or RTA (bars)"));
         modeBtn.onClick = [this] { specFft = ! specFft; modeBtn.setButtonText (specFft ? "FFT" : "RTA"); const auto ff = modeFile(); ff.getParentDirectory().createDirectory(); ff.replaceWithText (specFft ? "fft" : "bars"); repaint(); };
         addAndMakeVisible (modeBtn);
         startTimerHz (30);
@@ -382,7 +384,7 @@ void GateEditor::timerCallback()
     inShown = in > inShown ? in : inShown - 1.5f;
     const bool ext = proc.extScActive.load() && proc.apvts.getRawParameterValue ("scsrc")->load() > 0.5f;
     const bool noExt = ! proc.extScActive.load() && proc.apvts.getRawParameterValue ("scsrc")->load() > 0.5f;
-    scWarn.setText (noExt ? "no external sidechain connected" : "", juce::dontSendNotification);
+    scWarn.setText (noExt ? tr ("no hay sidechain externo conectado", "no external sidechain connected") : juce::String(), juce::dontSendNotification);
     juce::ignoreUnused (ext);
     repaint();
 }

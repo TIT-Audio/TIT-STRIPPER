@@ -1,4 +1,6 @@
 #include "StripEditor.h"
+#include "TitLang.h"
+static juce::String tr (const char* es, const char* en) { return titlang::tr (es, en); }
 #include <BinaryData.h>
 
 static const juce::Colour kPink  (0xffff2e9a);
@@ -208,10 +210,10 @@ void StripEditor::savePreset (const juce::String& rawName)
 
 void StripEditor::askSavePreset()
 {
-    auto* aw = new juce::AlertWindow ("Save preset", "Name of the preset:", juce::MessageBoxIconType::NoIcon);
+    auto* aw = new juce::AlertWindow (tr ("Guardar preset", "Save preset"), tr ("Nombre del preset:", "Name of the preset:"), juce::MessageBoxIconType::NoIcon);
     aw->addTextEditor ("name", "", "");
-    aw->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
-    aw->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    aw->addButton (tr ("Guardar", "Save"), 1, juce::KeyPress (juce::KeyPress::returnKey));
+    aw->addButton (tr ("Cancelar", "Cancel"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
     juce::Component::SafePointer<StripEditor> safe (this);
     aw->enterModalState (true, juce::ModalCallbackFunction::create ([safe, aw] (int result)
     {
@@ -223,11 +225,11 @@ void StripEditor::askSavePreset()
 void StripEditor::showPresetMenu()
 {
     juce::PopupMenu m;
-    m.addItem (1, "Save preset to a file...");
-    m.addItem (2, "Load preset from a file...");
-    m.addItem (3, "Open the presets folder");
+    m.addItem (1, tr ("Guardar preset en un archivo...", "Save preset to a file..."));
+    m.addItem (2, tr ("Cargar preset de un archivo...", "Load preset from a file..."));
+    m.addItem (3, tr ("Abrir la carpeta de presets", "Open the presets folder"));
     m.addSeparator();
-    m.addItem (4, "Initialize (default settings)");
+    m.addItem (4, tr ("Inicializar (valores por defecto)", "Initialize (default settings)"));
     m.addSeparator();
     // orden de arranque: se guarda en config.txt y lo usan las instancias nuevas
     juce::PopupMenu startMenu;
@@ -237,14 +239,16 @@ void StripEditor::showPresetMenu()
         const auto& o = StripProcessor::orders()[(size_t) i];
         startMenu.addItem (100 + i, juce::String (StripProcessor::moduleName (o[0])) + " > " + StripProcessor::moduleName (o[1]) + " > " + StripProcessor::moduleName (o[2]), true, i == cur);
     }
-    m.addSubMenu ("Start order for new instances", startMenu);
-    m.addItem (5, "Use the current order as start order");
-    m.addItem (7, "Color on at start (new instances)", true, titc::colorDefault());
-    m.addItem (6, "Open the settings file (config.txt)");
+    m.addSubMenu (tr ("Orden de arranque de las instancias nuevas", "Start order for new instances"), startMenu);
+    m.addItem (5, tr ("Usar el orden actual como orden de arranque", "Use the current order as start order"));
+    m.addItem (7, tr ("Color activado al arrancar (instancias nuevas)", "Color on at start (new instances)"), true, titc::colorDefault());
+    m.addItem (6, tr ("Abrir el archivo de ajustes (config.txt)", "Open the settings file (config.txt)"));
+    m.addSeparator(); { juce::PopupMenu lg; lg.addItem (8, juce::String::fromUTF8 ("Espa\xC3\xB1ol"), true, ! titlang::isEn()); lg.addItem (9, "English", true, titlang::isEn()); m.addSubMenu (tr ("Idioma", "Language"), lg); }
     juce::Component::SafePointer<StripEditor> safe (this);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (menuBtn), [safe] (int r)
     {
         if (safe == nullptr || r == 0) return;
+        if (r == 8 || r == 9) { titlang::setEn (r == 9); if (safe != nullptr) safe->repaint(); return; }
         if (r == 3) { presetDir().createDirectory(); presetDir().revealToUser(); return; }
         if (r == 4) { safe->proc.resetToDefaults(); safe->refreshOrder(); return; }
         if (r >= 100) { StripProcessor::saveConfiguredOrderIndex (r - 100); return; }
@@ -257,7 +261,7 @@ void StripEditor::showPresetMenu()
         if (r == 7) { titc::saveColorDefault (! titc::colorDefault()); return; }
         if (r == 6) { if (! StripProcessor::configFile().existsAsFile()) StripProcessor::saveConfiguredOrderIndex (0); StripProcessor::configFile().revealToUser(); return; }
         const bool saving = (r == 1);
-        safe->chooser = std::make_unique<juce::FileChooser> (saving ? "Save preset" : "Load preset", presetDir(), "*.titstrip");
+        safe->chooser = std::make_unique<juce::FileChooser> (saving ? tr ("Guardar preset", "Save preset") : tr ("Cargar preset", "Load preset"), presetDir(), "*.titstrip");
         const int flags = saving ? (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting)
                                  : (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles);
         safe->chooser->launchAsync (flags, [safe, saving] (const juce::FileChooser& fc)

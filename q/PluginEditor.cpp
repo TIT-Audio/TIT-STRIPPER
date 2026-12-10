@@ -1,4 +1,6 @@
 #include "PluginEditor.h"
+#include "TitLang.h"
+static juce::String tr (const char* es, const char* en) { return titlang::tr (es, en); }
 #include <BinaryData.h>
 
 using namespace titq;
@@ -43,15 +45,15 @@ public:
             l.setJustificationType (juce::Justification::centredLeft);
             addAndMakeVisible (l);
         };
-        label (lblType,   "Type of a new band");
-        label (lblSlope,  "Slope of a new band (dB/oct)");
-        label (lblBand,   "Double-click on a band does");
-        label (lblWheel,  "Mouse wheel speed (Q)");
-        label (lblZones,  "Click zones: click here (Hz and dB) = get this band");
+        label (lblType,   tr ("Tipo de una banda nueva", "Type of a new band"));
+        label (lblSlope,  tr ("Pendiente de una banda nueva (dB/oct)", "Slope of a new band (dB/oct)"));
+        label (lblBand,   tr ("El doble clic sobre una banda hace", "Double-click on a band does"));
+        label (lblWheel,  tr ("Velocidad de la rueda del raton (Q)", "Mouse wheel speed (Q)"));
+        label (lblZones,  tr ("Zonas de clic: clic aqui (Hz y dB) = crea esta banda", "Click zones: click here (Hz and dB) = get this band"));
 
         addAndMakeVisible (presetBox);
         addAndMakeVisible (defaultBtn); addAndMakeVisible (saveBtn); addAndMakeVisible (deleteBtn); addAndMakeVisible (folderBtn);
-        nameEd.setTextToShowWhenEmpty ("preset name", juce::Colours::grey);
+        nameEd.setTextToShowWhenEmpty (tr ("nombre del preset", "preset name"), juce::Colours::grey);
         addAndMakeVisible (nameEd);
 
         newTypeBox.addItemList (titq::typeNames(), 1);
@@ -69,9 +71,9 @@ public:
         wheelSpeed.setRange (0.2, 4.0, 0.1);
         wheelSpeed.setTextBoxStyle (juce::Slider::TextBoxRight, false, 50, 20);
         addAndMakeVisible (wheelSpeed);
-        wheelOn.setButtonText ("Mouse wheel over a band changes its Q");
+        wheelOn.setButtonText (tr ("La rueda del raton sobre una banda cambia su Q", "Mouse wheel over a band changes its Q"));
         addAndMakeVisible (wheelOn);
-        gainClick.setButtonText ("New band gets the gain where I click");
+        gainClick.setButtonText (tr ("La banda nueva toma la ganancia donde hago clic", "New band gets the gain where I click"));
         addAndMakeVisible (gainClick);
 
         // ---- zonas ----
@@ -80,14 +82,14 @@ public:
             auto& z = rows[(size_t) i];
             label (z.name, ClickConfig::zoneName (i));
             z.action.addItemList (ClickConfig::zoneActions(), 1);
-            z.clicks.addItem ("1 click", 1);
-            z.clicks.addItem ("2 clicks", 2);
+            z.clicks.addItem (tr ("1 clic", "1 click"), 1);
+            z.clicks.addItem (tr ("2 clics", "2 clicks"), 2);
             z.slope.setSliderStyle (juce::Slider::LinearHorizontal);
             z.slope.setRange (0.0, 96.0, 1.0);
             z.slope.setTextBoxStyle (juce::Slider::TextBoxRight, false, 44, 20);
             for (auto* c : { &z.action, &z.clicks }) addAndMakeVisible (*c);
             addAndMakeVisible (z.slope);
-            const char* t[] = { "Hz", "to", "dB", "to" };
+            const juce::String t[] = { "Hz", tr ("a", "to"), "dB", tr ("a", "to") };
             for (int k = 0; k < 4; ++k) { label (z.lbl[k], t[k]); }
             for (int k = 0; k < 4; ++k) { z.ed[k].setJustification (juce::Justification::centred); addAndMakeVisible (z.ed[k]); }
 
@@ -167,10 +169,10 @@ public:
             ClickConfig::presetsFolder().revealToUser();
         };
 
-        defaultBtn.setButtonText ("Set as Default");
-        saveBtn.setButtonText ("Save");
-        deleteBtn.setButtonText ("Delete");
-        folderBtn.setButtonText ("Open settings folder");
+        defaultBtn.setButtonText (tr ("Poner por defecto", "Set as Default"));
+        saveBtn.setButtonText (tr ("Guardar", "Save"));
+        deleteBtn.setButtonText (tr ("Borrar", "Delete"));
+        folderBtn.setButtonText (tr ("Abrir carpeta de ajustes", "Open settings folder"));
 
         nameEd.setText (proc.clickPresetName, juce::dontSendNotification);
         refreshPresetList();
@@ -229,7 +231,7 @@ private:
         for (int i = 0; i < files.size(); ++i)
         {
             const auto stem = files[i].getFileNameWithoutExtension();
-            presetBox.addItem (stem + (stem.equalsIgnoreCase (def) ? "   (Default)" : ""), i + 1);
+            presetBox.addItem (stem + (stem.equalsIgnoreCase (def) ? tr ("   (Por defecto)", "   (Default)") : ""), i + 1);
             if (stem.equalsIgnoreCase (proc.clickPresetName)) selectedIdx = i;
         }
         if (selectedIdx >= 0) presetBox.setSelectedItemIndex (selectedIdx, juce::dontSendNotification);
@@ -371,15 +373,15 @@ TitQEditor::TitQEditor (TitQProcessor& p) : AudioProcessorEditor (&p), proc (p)
     osBox.addItemList (juce::StringArray { "OS: Off", "OS: 2x", "OS: 4x", "OS: 8x" }, 1);
     addAndMakeVisible (osBox);
     osAtt = std::make_unique<ComboAtt> (proc.apvts, "os", osBox);
-    osBox.setTooltip ("Oversampling (only in Minimum phase mode)");
+    osBox.setTooltip (tr ("Sobremuestreo (solo en modo de fase minima)", "Oversampling (only in Minimum phase mode)"));
 
     // fase: Minimum (filtros normales) o Linear (sin desfase, con latencia). La calidad fija la longitud del filtro lineal.
     phaseBox.addItemList (juce::StringArray { "Phase: Min", "Phase: Linear", "Phase: Mixed" }, 1);
-    phaseBox.setTooltip ("Minimum: normal filters, no latency.  Linear: no phase shift, adds latency (reported to the host).  Mixed: minimum phase in the bass, linear phase in the highs (same latency as Linear)");
+    phaseBox.setTooltip (tr ("Minima: filtros normales, sin latencia.  Lineal: sin desfase, anade latencia (se informa al host).  Mixta: fase minima en graves, fase lineal en agudos (misma latencia que Lineal)", "Minimum: normal filters, no latency.  Linear: no phase shift, adds latency (reported to the host).  Mixed: minimum phase in the bass, linear phase in the highs (same latency as Linear)"));
     addAndMakeVisible (phaseBox);
     phaseAtt = std::make_unique<ComboAtt> (proc.apvts, "phase", phaseBox);
     lpqBox.addItemList (juce::StringArray { "Low", "Medium", "High", "Max" }, 1);
-    lpqBox.setTooltip ("Linear phase quality: a longer filter is more precise in the bass but adds more latency");
+    lpqBox.setTooltip (tr ("Calidad de fase lineal: un filtro mas largo es mas preciso en graves pero anade mas latencia", "Linear phase quality: a longer filter is more precise in the bass but adds more latency"));
     addAndMakeVisible (lpqBox);
     lpqAtt = std::make_unique<ComboAtt> (proc.apvts, "lpq", lpqBox);
 
@@ -400,7 +402,7 @@ TitQEditor::TitQEditor (TitQProcessor& p) : AudioProcessorEditor (&p), proc (p)
     {   // analizador: FFT (curva) o barritas (RTA); la eleccion se recuerda
         const auto f = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("TIT Audio").getChildFile ("TITSTRIPPER_analyzer.txt");
         specFft = ! (f.existsAsFile() && f.loadFileAsString().trim() == "bars");
-        specModeBtn.setButtonText (specFft ? "FFT" : "RTA"); specModeBtn.setTooltip ("Analizador: FFT (curva) o RTA (barritas)");
+        specModeBtn.setButtonText (specFft ? "FFT" : "RTA"); specModeBtn.setTooltip (tr ("Analizador: FFT (curva) o RTA (barritas)", "Analyzer: FFT (curve) or RTA (bars)"));
         specModeBtn.onClick = [this, f] { specFft = ! specFft; specModeBtn.setButtonText (specFft ? "FFT" : "RTA"); f.getParentDirectory().createDirectory(); f.replaceWithText (specFft ? "fft" : "bars"); repaint(); };
         addAndMakeVisible (specModeBtn);
     }
@@ -433,14 +435,14 @@ TitQEditor::TitQEditor (TitQProcessor& p) : AudioProcessorEditor (&p), proc (p)
     scSrcBox.addItemList (juce::StringArray { "SC: Internal", "SC: External" }, 1);
     dirBox.addItemList (juce::StringArray { "Above threshold", "Below threshold" }, 1);
     chBox.addItemList (juce::StringArray { "ST", "M", "S", "L", "R" }, 1);
-    chBox.setTooltip ("Channel mode: ST = stereo, M = mid, S = side, L = left only, R = right only");
+    chBox.setTooltip (tr ("Modo de canal: ST = estereo, M = mid, S = side, L = solo izquierdo, R = solo derecho", "Channel mode: ST = stereo, M = mid, S = side, L = left only, R = right only"));
     addAndMakeVisible (chBox);
     addAndMakeVisible (typeBox); addAndMakeVisible (onBtn); addAndMakeVisible (soloBtn); addAndMakeVisible (dynBtn);
     addAndMakeVisible (scSrcBox); addAndMakeVisible (dirBox); addAndMakeVisible (freeBtn);
     deleteBtn.onClick = [this] { deleteBand (selected); };
     addAndMakeVisible (deleteBtn);
 
-    scWarn.setText ("No external sidechain input connected", juce::dontSendNotification);
+    scWarn.setText (tr ("No hay entrada de sidechain externo conectada", "No external sidechain input connected"), juce::dontSendNotification);
     scWarn.setColour (juce::Label::textColourId, juce::Colour (0xffffb040));
     scWarn.setJustificationType (juce::Justification::centred);
     scWarn.setMinimumHorizontalScale (1.0f);
@@ -530,7 +532,7 @@ void TitQEditor::saveEqPreset (const juce::String& rawName)
 
 void TitQEditor::askSaveEqPreset()
 {
-    auto* aw = new juce::AlertWindow ("Save preset", "Name of the preset:", juce::MessageBoxIconType::NoIcon);
+    auto* aw = new juce::AlertWindow (tr ("Guardar preset", "Save preset"), tr ("Nombre del preset:", "Name of the preset:"), juce::MessageBoxIconType::NoIcon);
     aw->addTextEditor ("name", eqPresetBox.getText(), "");
     aw->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
     aw->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
@@ -547,8 +549,8 @@ void TitQEditor::askDeleteEqPreset()
     if (eqPresetBox.getSelectedId() <= 0 || name.isEmpty()) return;
     juce::Component::SafePointer<TitQEditor> safe (this);
     juce::AlertWindow::showAsync (juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::QuestionIcon)
-                                      .withTitle ("Delete preset").withMessage ("Delete the preset \"" + name + "\"?")
-                                      .withButton ("Delete").withButton ("Cancel"),
+                                      .withTitle (tr ("Borrar preset", "Delete preset")).withMessage (tr ("Borrar el preset \"", "Delete the preset \"") + name + "\"?")
+                                      .withButton (tr ("Borrar", "Delete")).withButton (tr ("Cancelar", "Cancel")),
                                   [safe, name] (int result)
     {
         if (result != 1 || safe == nullptr) return;
@@ -562,16 +564,18 @@ void TitQEditor::askDeleteEqPreset()
 void TitQEditor::showPresetMenu()
 {
     juce::PopupMenu m;
-    m.addItem (1, "Save preset to a file...");
-    m.addItem (2, "Load preset from a file...");
-    m.addItem (3, "Open the presets folder");
+    m.addItem (1, tr ("Guardar preset en un archivo...", "Save preset to a file..."));
+    m.addItem (2, tr ("Cargar preset de un archivo...", "Load preset from a file..."));
+    m.addItem (3, tr ("Abrir la carpeta de presets", "Open the presets folder"));
+    m.addSeparator(); { juce::PopupMenu lg; lg.addItem (6, juce::String::fromUTF8 ("Espa\xC3\xB1ol"), true, ! titlang::isEn()); lg.addItem (7, "English", true, titlang::isEn()); m.addSubMenu (tr ("Idioma", "Language"), lg); }
     juce::Component::SafePointer<TitQEditor> safe (this);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (eqMenuBtn), [safe] (int r)
     {
         if (safe == nullptr || r == 0) return;
+        if (r == 6 || r == 7) { titlang::setEn (r == 7); if (safe != nullptr) safe->repaint(); return; }
         if (r == 3) { eqPresetDir().createDirectory(); eqPresetDir().revealToUser(); return; }
         const bool saving = (r == 1);
-        safe->chooser = std::make_unique<juce::FileChooser> (saving ? "Save preset" : "Load preset", eqPresetDir(), "*.titq");
+        safe->chooser = std::make_unique<juce::FileChooser> (saving ? tr ("Guardar preset", "Save preset") : tr ("Cargar preset", "Load preset"), eqPresetDir(), "*.titq");
         const int flags = saving ? (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting)
                                  : (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles);
         safe->chooser->launchAsync (flags, [safe, saving] (const juce::FileChooser& fc)

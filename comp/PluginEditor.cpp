@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "TitLang.h"
 #include <BinaryData.h>
 
 using namespace titc;
@@ -6,6 +7,7 @@ using namespace titc;
 static const juce::Colour kPink  (0xffff2e9a);
 static const juce::Colour kPink2 (0xffff7ac0);
 static const char* kKnobIds[]   = { "thr", "ratio", "knee", "attack", "release", "hold", "look", "range", "link", "mix", "out", "freq", "gain", "q", "slope" };
+static juce::String tr (const char* es, const char* en) { return titlang::tr (es, en); }
 static const char* kKnobNames[] = { "Threshold", "Ratio", "Knee", "Attack", "Release", "Hold", "Lookahead", "Range", "Link", "Mix", "Out",
                                     "EQ Freq", "EQ Gain", "EQ Q", "EQ Slope" };
 
@@ -93,8 +95,8 @@ TitCompEditor::TitCompEditor (TitCompProcessor& p) : AudioProcessorEditor (&p), 
 
     osBox.addItemList (juce::StringArray { "OS: Off", "OS: 2x", "OS: 4x", "OS: 8x" }, 1);
     modeBox.addItemList (modeNames(), 1);
-    scSrcBox.addItemList (juce::StringArray { "SC: Internal", "SC: External" }, 1);
-    msBox.addItemList (juce::StringArray { "Stereo (L/R)", "Mid/Side" }, 1);
+    scSrcBox.addItemList (juce::StringArray { tr ("SC: Interno", "SC: Internal"), tr ("SC: Externo", "SC: External") }, 1);
+    msBox.addItemList (juce::StringArray { tr ("Estereo (L/R)", "Stereo (L/R)"), "Mid/Side" }, 1);
     addAndMakeVisible (msBox);
     {
         const juce::String pm { juce::CharPointer_UTF8 ("\xc2\xb1") };
@@ -128,7 +130,7 @@ TitCompEditor::TitCompEditor (TitCompProcessor& p) : AudioProcessorEditor (&p), 
 
     deleteBtn.onClick = [this] { deleteBand (selected); };
 
-    scWarn.setText ("No external sidechain input connected", juce::dontSendNotification);
+    scWarn.setText (tr ("No hay entrada de sidechain externo conectada", "No external sidechain input connected"), juce::dontSendNotification);
     scWarn.setColour (juce::Label::textColourId, juce::Colour (0xffffb040));
     scWarn.setJustificationType (juce::Justification::centred);
     addChildComponent (scWarn);
@@ -168,7 +170,7 @@ TitCompEditor::TitCompEditor (TitCompProcessor& p) : AudioProcessorEditor (&p), 
     {   // analizador: FFT (curva) o barritas (RTA); la eleccion se recuerda
         const auto f = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("TIT Audio").getChildFile ("TITSTRIPPER_analyzer.txt");
         specFft = ! (f.existsAsFile() && f.loadFileAsString().trim() == "bars");
-        specModeBtn.setButtonText (specFft ? "FFT" : "RTA"); specModeBtn.setTooltip ("Analizador: FFT (curva) o RTA (barritas)");
+        specModeBtn.setButtonText (specFft ? "FFT" : "RTA"); specModeBtn.setTooltip (tr ("Analizador: FFT (curva) o RTA (barritas)", "Analyzer: FFT (curve) or RTA (bars)"));
         specModeBtn.onClick = [this, f] { specFft = ! specFft; specModeBtn.setButtonText (specFft ? "FFT" : "RTA"); f.getParentDirectory().createDirectory(); f.replaceWithText (specFft ? "fft" : "bars"); repaint(); };
         addAndMakeVisible (specModeBtn);
     }
@@ -815,21 +817,23 @@ void TitCompEditor::savePreset (const juce::String& rawName)
 void TitCompEditor::showPresetMenu()
 {
     juce::PopupMenu m;
-    m.addItem (1, "Save preset to a file...");
-    m.addItem (2, "Load preset from a file...");
-    m.addItem (3, "Open the presets folder");
+    m.addItem (1, tr ("Guardar preset en un archivo...", "Save preset to a file..."));
+    m.addItem (2, tr ("Cargar preset de un archivo...", "Load preset from a file..."));
+    m.addItem (3, tr ("Abrir la carpeta de presets", "Open the presets folder"));
     m.addSeparator();
-    m.addItem (4, "Color on at start (new instances)", true, colorDefault());
-    m.addItem (5, "Open the settings file (config.txt)");
+    m.addItem (4, tr ("Color activado al arrancar (instancias nuevas)", "Color on at start (new instances)"), true, colorDefault());
+    m.addItem (5, tr ("Abrir el archivo de ajustes (config.txt)", "Open the settings file (config.txt)"));
+    m.addSeparator(); { juce::PopupMenu lg; lg.addItem (6, juce::String::fromUTF8 ("Espa\xC3\xB1ol"), true, ! titlang::isEn()); lg.addItem (7, "English", true, titlang::isEn()); m.addSubMenu (tr ("Idioma", "Language"), lg); }
     juce::Component::SafePointer<TitCompEditor> safe (this);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (presetMenuBtn), [safe] (int r)
     {
         if (safe == nullptr || r == 0) return;
         if (r == 3) { presetDir().createDirectory(); presetDir().revealToUser(); return; }
+        if (r == 6 || r == 7) { titlang::setEn (r == 7); if (safe != nullptr) safe->repaint(); return; }
         if (r == 4) { saveColorDefault (! colorDefault()); return; }
         if (r == 5) { if (! configFile().existsAsFile()) saveColorDefault (colorDefault()); configFile().revealToUser(); return; }
         const bool saving = (r == 1);
-        safe->chooser = std::make_unique<juce::FileChooser> (saving ? "Save preset" : "Load preset", presetDir(), "*.titc");
+        safe->chooser = std::make_unique<juce::FileChooser> (saving ? tr ("Guardar preset", "Save preset") : tr ("Cargar preset", "Load preset"), presetDir(), "*.titc");
         const int flags = saving ? (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting)
                                  : (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles);
         safe->chooser->launchAsync (flags, [safe, saving] (const juce::FileChooser& fc)
@@ -849,10 +853,10 @@ void TitCompEditor::showPresetMenu()
 
 void TitCompEditor::askSavePreset()
 {
-    auto* aw = new juce::AlertWindow ("Save preset", "Name of the preset:", juce::MessageBoxIconType::NoIcon);
+    auto* aw = new juce::AlertWindow (tr ("Guardar preset", "Save preset"), tr ("Nombre del preset:", "Name of the preset:"), juce::MessageBoxIconType::NoIcon);
     aw->addTextEditor ("name", "", "");
-    aw->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
-    aw->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    aw->addButton (tr ("Guardar", "Save"), 1, juce::KeyPress (juce::KeyPress::returnKey));
+    aw->addButton (tr ("Cancelar", "Cancel"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
     juce::Component::SafePointer<TitCompEditor> safe (this);
     aw->enterModalState (true, juce::ModalCallbackFunction::create ([safe, aw] (int result)
     {
