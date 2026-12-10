@@ -1115,7 +1115,7 @@ void TitQEditor::buildSpectrumPaths (const titspec::StereoSpectrum& sp, juce::Pa
     const auto disp = displayArea();
     const float bottom = disp.getBottom();
     const int nb = sp.numBars(); if (nb < 2 || sp.sampleRate() <= 0.0) return;
-    const auto& ed = sp.edges(); const auto& sm = sp.smooth();
+    const auto& ed = sp.edges(); std::vector<float> sm = sp.smooth(); if (! specFft) titspec::toneSkirt (sm);   // tono puro aislado: vecinas con la caida de la referencia (solo dibujo)
     auto yOf = [&] (float db, double f) { const float v = db + 4.5f * (float) std::log2 (f / 1000.0);   // inclinacion 4.5 dB/oct
                                           const float t = juce::jlimit (0.f, 1.f, (v + 100.f) / 85.f);   // -100 dB ... -15 dB
                                           return bottom - t * disp.getHeight(); };

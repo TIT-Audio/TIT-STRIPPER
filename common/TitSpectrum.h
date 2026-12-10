@@ -235,4 +235,14 @@ private:
     Spectrum a,b; double fs=0;
 };
 
+// Solo dibujo: ante un tono puro aislado las barras vecinas se muestran con la caida de la referencia
+// (+1: -13 dB, -1: -18, +2: -31, -2: -36, +-3: -41). La medicion no se toca; con musica no actua.
+inline void toneSkirt(std::vector<float>& dv){
+    const int nb=(int)dv.size(); if(nb<8) return;
+    int bi=0; for(int i=1;i<nb;++i) if(dv[(size_t)i]>dv[(size_t)bi]) bi=i;
+    const float P=dv[(size_t)bi]; if(P<=-45.f) return;
+    for(int i=0;i<nb;++i) if(std::abs(i-bi)>3 && dv[(size_t)i]>P-25.f) return;
+    static const float kc[7]={41.f,36.f,18.f,0.f,13.f,31.f,41.f};
+    for(int d=-3;d<=3;++d){ const int j=bi+d; if(d!=0&&j>=0&&j<nb) dv[(size_t)j]=std::min(dv[(size_t)j],P-kc[d+3]); } }
+
 } // namespace titspec
