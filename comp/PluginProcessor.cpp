@@ -175,8 +175,8 @@ void TitCompProcessor::processCore (juce::dsp::AudioBlock<float>& m, juce::dsp::
     const double aDA = std::exp (-1.0 / (dt.atkMs * 0.001 * osFs));
     const double aDR = std::exp (-1.0 / (dt.relMs * 0.001 * osFs));
     const Coefs cc = makeCoefs (s, osFs);
-    const double opRipA = std::exp (-1.0 / ((s.mode == VCA ? 1.0e-3 : s.mode == AP ? 1.5e-3 : 0.3e-3) * osFs));
-    const double opRipK = s.mode == VCA ? 0.15 : s.mode == AP ? 0.02 : 0.06;
+    const double opRipA = std::exp (-1.0 / ((s.mode == VCA ? 1.0e-3 : s.mode == AP ? 1.5e-3 : (s.mode == FET || s.mode == FETB) ? 1.0e-3 : 0.3e-3) * osFs));
+    const double opRipK = s.mode == VCA ? 0.15 : s.mode == AP ? 0.02 : (s.mode == FET || s.mode == FETB) ? 0.03 : 0.06;
     const double xLpA = std::exp (-1.0 / (1.0e-3 * osFs));
     const double slRipA = 1.0 - std::exp (-1.0 / (0.1e-3 * osFs));
 
@@ -209,8 +209,8 @@ void TitCompProcessor::processCore (juce::dsp::AudioBlock<float>& m, juce::dsp::
                 slRip[(size_t) ch] += slRipA * (gr - slRip[(size_t) ch]);
                 e += 0.04 * (slRip[(size_t) ch] - e);
             }
-            if (s.mode == OPTO || s.mode == VCA || s.mode == AP)
-            {   // detector rapido que deja pasar parte de la reduccion instantanea (3er armonico al comprimir): OPTO 0.3 ms/6 % (-37 / -50 / -60 dB a 100 Hz / 1 kHz / 5 kHz), VCA 1 ms/15 % (-35 / -53 / -66 dB a nivel medio), AP 2 polos de 1.5 ms/2 % (-53 / -92 / -117 dB)
+            if (s.mode == OPTO || s.mode == VCA || s.mode == AP || s.mode == FET || s.mode == FETB)
+            {   // detector rapido que deja pasar parte de la reduccion instantanea (3er armonico al comprimir): OPTO 0.3 ms/6 % (-37 / -50 / -60 dB a 100 Hz / 1 kHz / 5 kHz), VCA 1 ms/15 % (-35 / -53 / -66 dB a nivel medio), AP 2 polos de 1.5 ms/2 % (-53 / -92 / -117 dB), FET/FET B 1 ms/3 % (-47 / -66 / -78 dB a 100 Hz / 1 kHz / 5 kHz)
                 const double px = (double) sc.getSample (ch, i);
                 opRip[(size_t) ch] = opRipA * opRip[(size_t) ch] + (1.0 - opRipA) * px * px;
                 double rp = opRip[(size_t) ch];

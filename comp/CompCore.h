@@ -168,8 +168,8 @@ inline double colorPre (const Settings& s, double x) noexcept
     switch (s.mode)
     {
         case VARI: return x + 0.009 * s.colA * x * x - 0.113 * s.colA * s.colA * x * x * x;   // polinomio estático de la célula de ganancia (independiente de la frecuencia); medido con Input Gain 0 y ~10: a 0 dBFS con Input Gain 0 el 2º armónico da -47 dB y el 3º -30 dB
-        case FET:  return x + 0.0015 * x * x;                                                 // 2º armónico referido a la entrada (-62.5 dB a 0 dBFS, sube 1 dB/dB; entre el valor sin compresión y el comprimiendo)
-        case FETB: return x + 0.0020 * x * x;                                                 // -60 dB a 0 dBFS
+        case FET:  return x + 0.012 * x * x;                                                  // 2º armónico referido a la entrada (-43.5 dB a 0 dBFS comprimiendo, medido con el 1176 FET)
+        case FETB: return x + 0.004 * x * x;                                                  // -60 dB a 0 dBFS
         default:   return x;
     }
 }
@@ -179,8 +179,8 @@ inline double colorPost (const Settings& s, double y) noexcept
     if (! s.color) return y;
     switch (s.mode)
     {
-        case FET:  return y - 0.0257 * y * y * y;     // 3er armónico referido a la salida (-66 dB con la salida a -11 dBFS)
-        case FETB: return y - 0.0359 * y * y * y;
+        case FET:  return y - 0.003 * y * y * y;      // 3er armónico referido a la salida (-66 dB con la salida a -11 dBFS)
+        case FETB: return y - 0.004 * y * y * y;   // 3er armonico estatico bajo; el resto sale del detector rapido (PluginProcessor)
         case DXX:  return y + 0.0043 * y * y - 0.026 * y * y * y;   // 3er armónico -71 dB (1 y 5 kHz); a 100 Hz el -47 dB sale de la modulación de ganancia del detector
         case SL:   return y - 0.0065 * y * y * y;                    // 3er armónico -62 dB con la salida a -3 dBFS (solo etapa analógica, igual en todas las frecuencias)
         case OPTO: { const double v = y + 0.00915 * y * y - 0.001875 * y * y * y;   // etapa de válvula: 2º armónico -49.5 dB y 3º -55 dB con la salida a -0.4 dBFS (medido con Peak Reduction a 0, sin depender de la frecuencia)
