@@ -467,6 +467,7 @@ void TitCompEditor::enforceModeLimits()
     s.mode = (int) std::lround (raw ("mode"));
     s.ratio = raw ("ratio"); s.knee = raw ("knee"); s.attackMs = raw ("attack"); s.releaseMs = raw ("release");
     s.holdMs = raw ("hold"); s.autoRel = raw ("autorel") > 0.5; s.slFast = raw ("slfast") > 0.5;
+    s.apKnee = (int) std::lround (raw ("apknee")); s.apThrust = (int) std::lround (raw ("apthrust"));
     titc::Settings c = s;
     titc::constrain (c);
     auto fix = [this] (const char* id, double a, double b) { if (std::abs (a - b) > 1.0e-3) setParamGesture (id, (float) b); };
