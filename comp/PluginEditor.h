@@ -26,6 +26,8 @@ private:
         TitLaf();
         void drawLabel (juce::Graphics&, juce::Label&) override;
         void drawToggleButton (juce::Graphics&, juce::ToggleButton&, bool highlighted, bool down) override;
+        juce::Font getComboBoxFont (juce::ComboBox& b) override { return juce::Font (juce::FontOptions (b.getHeight() <= 20 ? (float) b.getHeight() * 0.62f : 15.f)); }
+        juce::Font getTextButtonFont (juce::TextButton& b, int h) override { return juce::Font (juce::FontOptions (h <= 20 ? (float) h * 0.62f : juce::jmin (15.f, (float) h * 0.6f))); (void) b; }
     };
 
     // Slider cuyo recorrido (de tope a tope) se acota a [lo, hi]: el mando llega al tope justo en el primer y el ultimo valor reales del original

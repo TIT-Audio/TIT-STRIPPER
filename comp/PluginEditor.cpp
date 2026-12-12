@@ -1,5 +1,4 @@
 #include "PluginEditor.h"
-#include "ApThrust.h"
 #include "TitLang.h"
 #include <BinaryData.h>
 
@@ -965,7 +964,7 @@ void TitCompEditor::paint (juce::Graphics& g)
     g.setFont (10.f * s);
     g.setColour (juce::Colours::white.withAlpha (0.6f));
     for (float db : { -range, -range * 0.5f, 0.f, range * 0.5f, range })
-        g.drawText (fmtDb (db), (int) disp.getX() + 4, (int) dbToY (db) - 13, 40, 12, juce::Justification::left);
+        g.drawText (fmtDb (db), (int) disp.getX() + 4, juce::jlimit ((int) disp.getY() + 1, (int) (disp.getBottom() - 30.f * s), (int) dbToY (db) - 13), 40, 12, juce::Justification::left);
     for (int i = 0; i < nLabels; ++i)
     {
         const float f = labels[i];
@@ -993,26 +992,6 @@ void TitCompEditor::paint (juce::Graphics& g)
     g.setColour (kPink.withAlpha (0.25f)); g.strokePath (curve, juce::PathStrokeType (7.f * s));
     g.setColour (kPink2);                  g.strokePath (curve, juce::PathStrokeType (2.2f * s));
 
-    // AP TIT: curva del filtro Thrust (solo se muestra, el detector la aplica por dentro)
-    {
-        const int thrust = (int) std::lround ((double) proc.apvts.getRawParameterValue ("apthrust")->load());
-        if ((int) std::lround ((double) proc.apvts.getRawParameterValue ("mode")->load()) == titc::AP && thrust > 0)
-        {
-            const bool old = proc.apvts.getRawParameterValue ("apold")->load() > 0.5f;
-            juce::Path th;
-            for (int i = 0; i <= steps; ++i)
-            {
-                const float x = disp.getX() + disp.getWidth() * (float) i / (float) steps;
-                const float y = dbToY ((float) titc::apThrustDb (thrust, old, xToFreq (x), viewFs));
-                if (i == 0) th.startNewSubPath (x, y); else th.lineTo (x, y);
-            }
-            juce::Path dashed; const float dl[] = { 6.f * s, 4.f * s };
-            juce::PathStrokeType (1.8f * s).createDashedStroke (dashed, th, dl, 2);
-            g.setColour (juce::Colours::white.withAlpha (0.85f)); g.fillPath (dashed);
-            g.setFont (juce::Font (juce::FontOptions (10.f * s)));
-            g.drawText (juce::String ("Thrust ") + (thrust == 2 ? "Loud" : "Med"), (int) (disp.getRight() - 90.f * s), (int) (disp.getY() + 4.f * s), (int) (84.f * s), (int) (12.f * s), juce::Justification::centredRight);
-        }
-    }
     g.restoreState();
 
     for (int b = 0; b < titc::kNumBands; ++b)
@@ -1191,9 +1170,9 @@ void TitCompEditor::resized()
     autoGainBtn.setBounds (S (946), S (12), S (114), S (26));
     {
         const auto d = displayArea();
-        specModeBtn.setBounds ((int) d.getX() + S (10), (int) d.getY() + S (10), S (48), S (22));
-        dbBox.setBounds ((int) d.getRight() - S (84), (int) d.getY() + S (8), S (76), S (22));
-        scWarn.setBounds ((int) d.getX() + S (66), (int) d.getY() + S (8), S (250), S (22));
+        specModeBtn.setBounds ((int) d.getX() + S (40), (int) d.getY() + S (6), S (34), S (16));
+        dbBox.setBounds ((int) d.getRight() - S (62), (int) d.getY() + S (6), S (56), S (16));
+        scWarn.setBounds ((int) d.getX() + S (82), (int) d.getY() + S (6), S (250), S (18));
     }
 
     for (int i = 0; i < titc::kNumBands; ++i)
