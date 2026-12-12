@@ -699,7 +699,8 @@ void TitCompEditor::paintKnee (juce::Graphics& g)
         if (i == 0 || i == 3) g.drawEllipse (hp[(size_t) i].x - r, hp[(size_t) i].y - r, 2 * r, 2 * r, 1.5f);
         else                  g.drawRect (hp[(size_t) i].x - r, hp[(size_t) i].y - r, 2 * r, 2 * r, 1.5f);
     }
-    // lectura
+    // lectura (en AP TIT no se muestra: ni el texto ni el aviso de solo lectura)
+    if (st.mode != AP)
     {
         juce::String t = tr ("Umbral ", "Threshold ") + juce::String (thr, 1) + " dB";
         if (st.mode != SL && st.mode != MU && st.mode != DXX) t += "   Ratio " + juce::String (st.ratio, 1) + ":1";
