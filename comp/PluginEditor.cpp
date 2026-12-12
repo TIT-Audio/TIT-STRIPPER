@@ -317,7 +317,7 @@ void TitCompEditor::applyModePreset (int mode)
         { 4.0,  3.0,  0.2,  200.0, 0.0 },   // FET TIT
         { 4.0,  3.0,  0.15, 180.0, 0.0 },   // FET TIT B
         { 3.0, 12.0, 10.0, 1500.0, 0.0 },   // OP TIT
-        { 6.5, 9.0,  1.5,  800.0, 0.0 },   // FAIR TIT (variable-mu medido)
+        { 6.5, 9.0,  1.5,  100.0, 0.0 },   // FAIR TIT (variable-mu medido)
         { 2.0, 20.0, 1.0,  500.0, 0.0 },   // TIT MU
         { 4.0,  0.0, 16.0, 100.0, 0.0 },   // DXX TIT
         { 4.0,  0.0, 10.0, 120.0, 0.0 },   // TIT DIGITAL (rodilla infinita fija)
@@ -335,7 +335,7 @@ void TitCompEditor::applyModePreset (int mode)
     if (mode == MU) { setParamGesture ("mutrim", 0.f); setParamGesture ("muthr", 2.f); setParamGesture ("muatt", 1.f); setParamGesture ("murec", 2.f);
                       setParamGesture ("mumk", 0.f); setParamGesture ("mufilt", 0.f); setParamGesture ("mix", 100.f); setParamGesture ("link", 100.f); }
     if (mode == DXX) { setParamGesture ("thr", -18.26f); setParamGesture ("dxcomp", 4.f); setParamGesture ("mix", 100.f); }
-    if (mode == VARI) { setParamGesture ("vin", 20.f); setParamGesture ("vthr", 8.f); setParamGesture ("mix", 100.f); }
+    if (mode == VARI) { setParamGesture ("vin", 0.f); setParamGesture ("vthr", 8.f); setParamGesture ("mix", 100.f); }
     if (mode == UP) { setParamGesture ("thr", -40.f); setParamGesture ("range", 12.f); setParamGesture ("mix", 100.f); setParamGesture ("link", 100.f); }
     if (mode == AP) { setParamGesture ("apthr", -15.f); setParamGesture ("apratio", 4.f); setParamGesture ("apknee", 0.f); setParamGesture ("apthrust", 1.f); setParamGesture ("apold", 0.f); }
     if (mode == SL) { setParamGesture ("slthr", -10.f); setParamGesture ("slratio", 4.f); setParamGesture ("slfast", 0.f); }
