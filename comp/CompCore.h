@@ -221,7 +221,7 @@ inline void derive (Settings& s) noexcept
         case DXX:   // compresor VCA de referencia medido: Threshold en dBFS directo (knob .01..3 V: -58.3..-8.7 dBFS, 1 = -18.26); Output Gain -20..+20
             s.makeupDb = std::clamp (s.outParam, -20.0, 20.0); break;
         case AP:    // compresor de bus API medido: umbral efectivo = mando - 23.7 dB; Thrust filtra el detector (normal plano; med y loud realzan agudos y cortan graves), Type old 3.8 dB; Output -24..+24
-            s.thr = s.apThr - 23.7 + (s.apThrust == 2 ? (s.apOld ? -2.46 : -0.2) : 0.24) - (s.apOld ? apOldThrShift (s.apRatio) : 0.0);   // el filtro del detector (Thrust) aporta su ganancia a 1 kHz (0 / 0.23 / 5.0 dB)
+            s.thr = s.apThr - 23.7 + (s.apOld ? (s.apThrust == 2 ? -2.32 : (s.apThrust == 1 ? 0.24 : 0.38)) : (s.apThrust == 2 ? 0.87 : (s.apThrust == 1 ? 0.24 : 1.13))) - (s.apOld ? apOldThrShift (s.apRatio) : 0.0);   // el filtro del detector (Thrust) aporta su ganancia a 1 kHz (0 / 0.23 / 5.0 dB)
             s.makeupDb = std::clamp (s.outParam, -24.0, 24.0) + apRestGain (s.apThr, s.apRatio, s.apOld); break;
         case SL:    // compresor del canal SSL medido: el inicio de la reduccion es -33 dBFS con el mando en -10 y sube 0.92 dB por dB de mando; Make Up 0..24 dB
             s.thr = 0.92 * (s.slThr + 10.0) - 33.0; s.makeupDb = std::clamp (s.outParam, 0.0, 24.0) + slRestGain (s.slThr, s.slRatio); break;
@@ -239,7 +239,7 @@ inline double colorPre (const Settings& s, double x) noexcept
     {
         case VARI: return x + 0.009 * s.colA * x * x - 0.113 * s.colA * s.colA * x * x * x;   // polinomio estático de la célula de ganancia (independiente de la frecuencia); medido con Input Gain 0 y ~10: a 0 dBFS con Input Gain 0 el 2º armónico da -47 dB y el 3º -30 dB
         case FET:  return x + 0.012 * x * x;                                                  // 2º armónico referido a la entrada (-43.5 dB a 0 dBFS comprimiendo, medido con el 1176 FET)
-        case FETB: return x + 0.004 * x * x;                                                  // -60 dB a 0 dBFS
+        case FETB: return x + 0.00162 * x * x;                                                // 2o armonico de FET B medido (a 1 kHz -54 dB a 0 dBFS; cae mas despacio que x^2 por la parte de salida); los graves salen de la modulacion (PluginProcessor)
         default:   return x;
     }
 }
@@ -250,7 +250,7 @@ inline double colorPost (const Settings& s, double y) noexcept
     switch (s.mode)
     {
         case FET:  return y - 0.003 * y * y * y;      // 3er armónico referido a la salida (-66 dB con la salida a -11 dBFS)
-        case FETB: return y - 0.004 * y * y * y;   // 3er armonico estatico bajo; el resto sale del detector rapido (PluginProcessor)
+        case FETB: return y + 0.00546 * y * y - 0.004 * y * y * y;   // 2o armonico referido a la salida + 3er armonico estatico bajo; el resto sale del detector rapido (PluginProcessor)
         case DXX:  return y + 0.0043 * y * y - 0.026 * y * y * y;   // 3er armónico -71 dB (1 y 5 kHz); a 100 Hz el -47 dB sale de la modulación de ganancia del detector
         case SL:   return y - 0.0065 * y * y * y;                    // 3er armónico -62 dB con la salida a -3 dBFS (solo etapa analógica, igual en todas las frecuencias)
         case OPTO: { const double v = y + 0.00915 * y * y - 0.001875 * y * y * y;   // etapa de válvula: 2º armónico -49.5 dB y 3º -55 dB con la salida a -0.4 dBFS (medido con Peak Reduction a 0, sin depender de la frecuencia)

@@ -183,6 +183,7 @@ void TitCompProcessor::processCore (juce::dsp::AudioBlock<float>& m, juce::dsp::
     const double opRipA = std::exp (-1.0 / ((s.mode == VCA ? 1.0e-3 : s.mode == AP ? 1.5e-3 : (s.mode == FET || s.mode == FETB) ? 1.0e-3 : 0.3e-3) * osFs));
     const double opRipK = s.mode == VCA ? 0.15 : s.mode == AP ? 0.02 : (s.mode == FET || s.mode == FETB) ? 0.03 : 0.06;
     const double xLpA = std::exp (-1.0 / (1.0e-3 * osFs));
+    const double xLpB = std::exp (-2.0 * 3.14159265358979 * 61.4 / osFs);
     const double slRipA = 1.0 - std::exp (-1.0 / (0.1e-3 * osFs));
 
     const int dlen = (int) delayBuf[0].size();
@@ -233,6 +234,11 @@ void TitCompProcessor::processCore (juce::dsp::AudioBlock<float>& m, juce::dsp::
                 xLp[(size_t) ch] = xLpA * xLp[(size_t) ch] + (1.0 - xLpA) * (double) sc.getSample (ch, i);
                 if (s.mode == VARI) cp *= 1.0 + 0.05 * std::pow (s.colA, 0.4) * xLp[(size_t) ch];
                 else cp *= 1.0 + 0.0003 * xLp[(size_t) ch] / std::pow (std::max (opRip[(size_t) ch], 1.0e-3), 0.875);   // VCA: 2o armonico de graves (-53 / -66 / -76 dB a 100 Hz, baja con el nivel), medido en el compresor de bus de referencia
+            }
+            if (s.mode == FETB)
+            {   // 2o armonico de los graves de FET B (100 Hz: -40.5 dB, 14 dB mas que a 1 kHz): modulacion de ganancia con la senal filtrada (paso bajo ~61 Hz), normalizada por el nivel (medido en el original)
+                xLp[(size_t) ch] = xLpB * xLp[(size_t) ch] + (1.0 - xLpB) * (double) sc.getSample (ch, i);
+                if (s.color) cp *= 1.0 + 0.0232 * xLp[(size_t) ch] / std::max (std::sqrt (opRip[(size_t) ch]), 0.1);
             }
             const float delayed = (float) cp;
 
