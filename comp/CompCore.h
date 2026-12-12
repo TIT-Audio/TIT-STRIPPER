@@ -570,9 +570,9 @@ inline Coefs makeCoefs (const Settings& s, double fs) noexcept
     else if (fet)
     {   // FET (LN) medido: liberacion con parte rapida (~0.1 s, hasta el 75 % con el mando rapido) y cola de ~0.9-1.25 s
         const double u = std::log (std::clamp (s.releaseMs, 50.0, 1100.0) / 50.0) / std::log (1100.0 / 50.0);   // 0 rapido, 1 lento
-        c.dual = true; c.wFast = 0.75 * (1.0 - u);
-        c.aRf = std::exp (-1.0 / (0.1 * fs));
-        c.tauSlowBase = 0.9 + 0.35 * u; c.k0 = 1.0; c.k1 = 0.0;
+        c.dual = true; c.wFast = 0.67 * (1.0 - u);   // ajustado a las rafagas medidas con el mando rapido: ~67 % con 0.05 s y cola de ~0.7 s
+        c.aRf = std::exp (-1.0 / ((0.05 + 0.05 * u) * fs));
+        c.tauSlowBase = 0.7 + 0.55 * u; c.k0 = 1.0; c.k1 = 0.0;
     }
     else if (s.mode == VARI)
     {   // variable-mu medido (G y B): Time Constant 1..4 = exponencial unica de 0.10/0.30/0.87/1.70 s sin memoria;

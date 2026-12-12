@@ -977,7 +977,8 @@ void TitCompEditor::paint (juce::Graphics& g)
         else                   g.drawText (fmtFreq (f), (int) (x - w * 0.5f), y, (int) w, h, juce::Justification::centred);
     }
 
-    // curva del EQ del sidechain (lo que "oye" el detector)
+    // curva del EQ del sidechain (lo que "oye" el detector); se recorta al area del grafico
+    g.saveState(); g.reduceClipRegion (disp.toNearestInt());
     juce::Path curve;
     const int steps = juce::jmax (2, (int) (disp.getWidth() / 2));
     for (int i = 0; i <= steps; ++i)
@@ -1012,6 +1013,7 @@ void TitCompEditor::paint (juce::Graphics& g)
             g.drawText (juce::String ("Thrust ") + (thrust == 2 ? "Loud" : "Med"), (int) (disp.getRight() - 90.f * s), (int) (disp.getY() + 4.f * s), (int) (84.f * s), (int) (12.f * s), juce::Justification::centredRight);
         }
     }
+    g.restoreState();
 
     for (int b = 0; b < titc::kNumBands; ++b)
     {
