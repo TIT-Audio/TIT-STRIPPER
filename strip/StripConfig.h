@@ -22,9 +22,7 @@ namespace stripcfg
                "# order: orden con el que arranca una instancia nueva (los proyectos guardados conservan el suyo).\n"
                "#        Escribe los tres modulos separados por comas, de izquierda a derecha: GATE, COMP y EQ.\n"
                "#        Ejemplos:  order = EQ, GATE, COMP     order = GATE, EQ, COMP\n"
-               "# color: estado del boton Color del compresor en una instancia nueva (on / off).\n"
-               "order = GATE, COMP, EQ\n"
-               "color = on\n";
+               "order = GATE, COMP, EQ\n";
     }
 
     inline std::string orderValue (int idx)

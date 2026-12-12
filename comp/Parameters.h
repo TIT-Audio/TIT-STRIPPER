@@ -15,7 +15,7 @@ inline const juce::StringArray& typeNames()
 }
 inline const juce::StringArray& modeNames()
 {
-    static const juce::StringArray n { "Clean", "VCA TIT", "FET TIT", "FET TIT B", "OP TIT", "FAIR TIT", "TIT MU", "DXX TIT", "TIT DIGITAL" };
+    static const juce::StringArray n { "Clean", "VCA TIT", "FET TIT", "FET TIT B", "TUBE TIT", "FAIR TIT", "TIT MU", "DXX TIT", "TIT DIGITAL", "UPWARD TIT", "SL TIT", "AP TIT" };
     return n;
 }
 inline juce::String pid (int band, const char* name) { return "b" + juce::String (band + 1) + "_" + name; }
@@ -24,6 +24,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
 // Archivo de configuracion <datos de usuario>/TIT Audio/<nombre del plugin>/config.txt (lo comparten TIT COMP y TIT STRIPPER con su propia carpeta)
 juce::File configFile();
-bool colorDefault();               // "color = on/off": estado del boton Color en una instancia nueva (por defecto on)
-void saveColorDefault (bool on);
+bool autogainDefault();            // "autogain = on/off": estado del Autogain en una instancia nueva (por defecto off)
+void saveAutogainDefault (bool on);
+juce::File defaultPresetFile();    // preset por defecto: lo cargan las instancias nuevas
 } // namespace titc

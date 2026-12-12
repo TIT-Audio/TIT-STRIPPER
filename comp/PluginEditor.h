@@ -14,6 +14,7 @@ public:
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 
 private:
     using SliderAtt = juce::AudioProcessorValueTreeState::SliderAttachment;
@@ -79,7 +80,17 @@ private:
     int  createBandAt (juce::Point<float> pos);
     void deleteBand (int b);
 
-    juce::Rectangle<float> displayArea() const;
+    juce::Rectangle<float> displayArea() const;      // mitad izquierda: EQ del sidechain
+    juce::Rectangle<float> kneeArea() const;         // mitad derecha: curva de compresion (rodilla)
+    void paintKnee (juce::Graphics&);
+    juce::Rectangle<float> kneePlot() const;
+    juce::Point<float> kneeToXY (float inDb, float outDb) const;
+    juce::Point<float> kneeFromXY (juce::Point<float>) const;
+    void kneeHandles (std::array<juce::Point<float>, 4>& pos, std::array<bool, 4>& avail) const;
+    void snapshotTick();
+    juce::String snapState() const;
+    void restoreState (const juce::String&);
+    void undo(); void redo(); void toggleAB();
     juce::Rectangle<float> meterArea() const;
     float freqToX (float f) const;
     float xToFreq (float x) const;
@@ -99,11 +110,13 @@ private:
     juce::ComboBox osBox, modeBox, scSrcBox, dbBox, typeBox, presetBox, msBox;
     juce::TextButton savePresetBtn { "Save" }, presetMenuBtn { "..." };
     std::unique_ptr<juce::FileChooser> chooser;
-    juce::ToggleButton listenBtn { "SC Listen" }, onBtn { "On" }, autoBtn { "Auto" }, colorBtn { "Color" };
+    juce::ToggleButton listenBtn { "SC Listen" }, onBtn { "On" }, autoBtn { "Auto" }, autoGainBtn { "Autogain" }, autoThrBtn { "Auto Thr" }, fastBtn { "Fast Attack" }, oldBtn { "Type Old" };
+    juce::TextButton kneeBtn { "Knee Hard" }, loudBtn { "Thrust Med" };
+    juce::TextButton abBtn { "A" }, undoBtn { "<" }, redoBtn { ">" };
     juce::TextButton deleteBtn { "Delete" };
     juce::Label scWarn;
     std::unique_ptr<ComboAtt> osAtt, modeAtt, scSrcAtt, dbAtt, typeAtt, msAtt;
-    std::unique_ptr<ButtonAtt> listenAtt, onAtt, autoAtt, colorAtt;
+    std::unique_ptr<ButtonAtt> listenAtt, onAtt, autoAtt, autoGainAtt, autoThrAtt, fastAtt, oldAtt;
 
     int selected = 0;
     std::array<juce::TextButton, titc::kNumBands> bandButtons;
@@ -116,7 +129,11 @@ private:
     int lastModeSeen = -1;
     juce::uint32 lastCreateMs = 0;
     float grShown = 0.f, inShown = -120.f, outShown = -120.f;
-    int slotMode = -1, slotCount = 8;
+    int slotMode = -1, slotCount = 8, prevMode = -1;
+    unsigned visMask = 0;
+    int kneeHandle = -1;                          // asa del grafico de rodilla que se esta arrastrando (0 umbral, 1 rodilla, 2 ratio)
+    std::vector<juce::String> history; int histPos = 0; juce::String pendingSnap;
+    juce::String abState[2]; int abCur = 0;
 
     titspec::StereoSpectrum specPre, specPost; double specFs = 0;
     bool specFft = true;                         // FFT (curva) o barritas (RTA), como en TIT METER; se recuerda entre sesiones

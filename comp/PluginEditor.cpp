@@ -116,7 +116,18 @@ TitCompEditor::TitCompEditor (TitCompProcessor& p) : AudioProcessorEditor (&p), 
     addAndMakeVisible (presetMenuBtn);
     presetMenuBtn.onClick = [this] { showPresetMenu(); };
     refreshPresets();
-    addAndMakeVisible (listenBtn); addAndMakeVisible (colorBtn); addAndMakeVisible (autoBtn); addAndMakeVisible (onBtn); addAndMakeVisible (deleteBtn);
+    addAndMakeVisible (listenBtn); addAndMakeVisible (autoGainBtn); addAndMakeVisible (autoThrBtn); addAndMakeVisible (autoBtn); addAndMakeVisible (onBtn); addAndMakeVisible (deleteBtn);
+    addChildComponent (fastBtn); addChildComponent (loudBtn); addChildComponent (oldBtn); addChildComponent (kneeBtn);
+    kneeBtn.onClick = [this] { const int k = (juce::roundToInt (proc.apvts.getRawParameterValue ("apknee")->load()) + 1) % 3; setParamGesture ("apknee", (float) k); };
+    loudBtn.onClick = [this] { const int k = (juce::roundToInt (proc.apvts.getRawParameterValue ("apthrust")->load()) + 1) % 3; setParamGesture ("apthrust", (float) k); };
+    autoGainBtn.setTooltip (tr ("Autogain: iguala el nivel de salida al de entrada", "Autogain: matches the output level to the input level"));
+    autoThrBtn.setTooltip (tr ("Auto Thr: el Threshold se mide respecto al nivel medio de la senal", "Auto Thr: the Threshold is relative to the average signal level"));
+    for (auto* b : { &abBtn, &undoBtn, &redoBtn }) addAndMakeVisible (*b);
+    abBtn.setTooltip (tr ("A/B: alterna entre dos ajustes", "A/B: switch between two settings"));
+    undoBtn.setTooltip (tr ("Deshacer", "Undo")); redoBtn.setTooltip (tr ("Rehacer", "Redo"));
+    abBtn.onClick = [this] { toggleAB(); };
+    undoBtn.onClick = [this] { undo(); };
+    redoBtn.onClick = [this] { redo(); };
     typeBox.addItemList (typeNames(), 1);
 
     osAtt     = std::make_unique<ComboAtt>  (proc.apvts, "os", osBox);
@@ -126,7 +137,10 @@ TitCompEditor::TitCompEditor (TitCompProcessor& p) : AudioProcessorEditor (&p), 
     dbAtt     = std::make_unique<ComboAtt>  (proc.apvts, "dbrange", dbBox);
     listenAtt = std::make_unique<ButtonAtt> (proc.apvts, "sclisten", listenBtn);
     autoAtt   = std::make_unique<ButtonAtt> (proc.apvts, "autorel", autoBtn);
-    colorAtt  = std::make_unique<ButtonAtt> (proc.apvts, "color", colorBtn);
+    autoGainAtt = std::make_unique<ButtonAtt> (proc.apvts, "autogain", autoGainBtn);
+    autoThrAtt  = std::make_unique<ButtonAtt> (proc.apvts, "autothr", autoThrBtn);
+    fastAtt     = std::make_unique<ButtonAtt> (proc.apvts, "slfast", fastBtn);
+    oldAtt      = std::make_unique<ButtonAtt> (proc.apvts, "apold", oldBtn);
 
     deleteBtn.onClick = [this] { deleteBand (selected); };
 
@@ -159,8 +173,9 @@ TitCompEditor::TitCompEditor (TitCompProcessor& p) : AudioProcessorEditor (&p), 
             k.att = std::make_unique<SliderAtt> (proc.apvts, kKnobIds[i], k.s);
     }
 
-    lastModeSeen = (int) std::lround (proc.apvts.getRawParameterValue ("mode")->load());
+    lastModeSeen = prevMode = (int) std::lround (proc.apvts.getRawParameterValue ("mode")->load());
     configureSlots (lastModeSeen);
+    history.push_back (snapState()); histPos = 0;
     selectBand (0);
 
     setResizable (true, true);
@@ -305,10 +320,14 @@ void TitCompEditor::applyModePreset (int mode)
         { 6.5, 9.0,  1.5,  800.0, 0.0 },   // FAIR TIT (variable-mu medido)
         { 2.0, 20.0, 1.0,  500.0, 0.0 },   // TIT MU
         { 4.0,  0.0, 16.0, 100.0, 0.0 },   // DXX TIT
-        { 4.0,  0.0, 10.0, 120.0, 0.0 }    // TIT DIGITAL (rodilla infinita fija)
+        { 4.0,  0.0, 10.0, 120.0, 0.0 },   // TIT DIGITAL (rodilla infinita fija)
+        { 2.0, 10.0, 10.0, 200.0, 0.0 },   // UPWARD TIT
+        { 4.0,  0.0, 44.0, 600.0, 0.0 },   // SL TIT (el ataque lo da Fast Attack)
+        { 4.0,  0.0,  1.0, 200.0, 0.0 }    // AP TIT
     };
     if (mode < Clean || mode >= NumModes) return;
     setParamGesture ("out", 0.f);
+    if (prevMode == UP && mode != UP) setParamGesture ("range", 60.f);   // el Range de UPWARD (aumento maximo) no se arrastra a los otros modos
     if (mode == Clean || mode == DIG) { setParamGesture ("thr", -18.f); if (mode == DIG) { setParamGesture ("dknee", 6.f); setParamGesture ("ratio", 4.f); setParamGesture ("attack", 10.f); setParamGesture ("release", 120.f); } return; }
     if (mode == VCA)  setParamGesture ("thr", -10.f);
     if (mode == FET || mode == FETB) { setParamGesture ("fin", 12.f); setParamGesture ("fout", 29.f); }
@@ -317,6 +336,9 @@ void TitCompEditor::applyModePreset (int mode)
                       setParamGesture ("mumk", 0.f); setParamGesture ("mufilt", 0.f); setParamGesture ("mix", 100.f); setParamGesture ("link", 100.f); }
     if (mode == DXX) { setParamGesture ("thr", -18.26f); setParamGesture ("dxcomp", 4.f); setParamGesture ("mix", 100.f); }
     if (mode == VARI) { setParamGesture ("vin", 20.f); setParamGesture ("vthr", 8.f); setParamGesture ("mix", 100.f); }
+    if (mode == UP) { setParamGesture ("thr", -40.f); setParamGesture ("range", 12.f); setParamGesture ("mix", 100.f); setParamGesture ("link", 100.f); }
+    if (mode == AP) { setParamGesture ("apthr", -15.f); setParamGesture ("apratio", 4.f); setParamGesture ("apknee", 0.f); setParamGesture ("apthrust", 1.f); setParamGesture ("apold", 0.f); }
+    if (mode == SL) { setParamGesture ("slthr", -10.f); setParamGesture ("slratio", 4.f); setParamGesture ("slfast", 0.f); }
     const auto& p = presets[mode];
     setParamGesture ("ratio",   (float) p.ratio);
     setParamGesture ("knee",    (float) p.knee);
@@ -339,6 +361,10 @@ static std::vector<SlotSpec> slotSpecs (int mode)
         case MU:   return { { "mutrim", "Input Trim", 0 }, { "muthr", "Threshold", 0 }, { "muatt", "Attack", 7 }, { "murec", "Recovery", 8 },
                             { "mumk", "Make Up", 0 }, { "mufilt", "Filter", 0 }, { "mix", "Mix", 0 }, { "link", "Stereo Link", 0 } };
         case DXX:  return { { "thr", "Threshold", 0 }, { "dxcomp", "Compression", 9 }, { "out", "Output Gain", 0 }, { "mix", "Mix", 0 } };
+        case AP:   return { { "apthr", "Threshold", 0 }, { "attack", "Attack", 0 }, { "apratio", "Ratio", 9 }, { "release", "Release", 5 }, { "out", "Output", 0 } };
+        case SL:   return { { "slthr", "Threshold", 0 }, { "slratio", "Ratio", 9 }, { "release", "Release", 5 }, { "out", "Make Up", 0 } };
+        case UP:   return { { "thr", "Threshold", 0 }, { "ratio", "Ratio", 0 }, { "knee", "Knee", 0 }, { "attack", "Attack", 0 },
+                            { "release", "Release", 0 }, { "hold", "Hold", 0 }, { "look", "Lookahead", 0 }, { "range", "Max Boost", 0 } };
         case DIG:  return { { "thr", "Threshold", 0 }, { "ratio", "Ratio", 0 }, { "dknee", "Knee", 10 }, { "attack", "Attack", 0 }, { "release", "Release", 0 }, { "hold", "Hold", 0 },
                             { "look", "Lookahead", 0 }, { "range", "Range", 0 } };
         default:   return { { "thr", "Threshold", 0 }, { "ratio", "Ratio", 0 }, { "knee", "Knee", 0 }, { "attack", "Attack", 0 },
@@ -371,6 +397,8 @@ void TitCompEditor::configureSlots (int mode)
             else if (mode == FET || mode == FETB) { if (id == "attack") { k.s.lo = 0.02; k.s.hi = 0.8; }  if (id == "release") { k.s.lo = 50.0; k.s.hi = 1100.0; }  if (id == "ratio") { k.s.lo = 4.0; k.s.hi = 20.0; } }
             else if (mode == DXX) { if (id == "thr") { k.s.lo = -58.3; k.s.hi = -8.7; }  if (id == "out") { k.s.lo = -20.0; k.s.hi = 20.0; } }
             else if (mode == VARI) { if (id == "release") { k.s.lo = 100.0; k.s.hi = 2500.0; } }
+            else if (mode == AP) { if (id == "attack") { k.s.lo = 0.03; k.s.hi = 30.0; }  if (id == "release") { k.s.lo = 50.0; k.s.hi = 3000.0; } }
+            else if (mode == SL) { if (id == "release") { k.s.lo = 100.0; k.s.hi = 4000.0; }  if (id == "out") { k.s.lo = 0.0; k.s.hi = 24.0; } }
             if (k.s.limited() && (k.s.getValue() < k.s.lo || k.s.getValue() > k.s.hi))
                 k.s.setValue (juce::jlimit (k.s.lo, k.s.hi, k.s.getValue()), juce::sendNotificationSync);
         }
@@ -384,11 +412,11 @@ void TitCompEditor::configureSlots (int mode)
             case 5: k.s.textFromValueFunction = [] (double ms) { return juce::String (ms / 1000.0, 1) + " s"; }; break;
             case 7: k.s.textFromValueFunction = [] (double a)
                     {   // Attack del MU (5 posiciones medidas)
-                        static const char* txt[] = { "1 (0.3 ms)", "2 (0.5 ms)", "3 (25 ms)", "4 (24 ms)", "5 (30 ms)" };
+                        static const char* txt[] = { "1 fast", "2", "3", "4", "5 slow" };
                         return juce::String (txt[juce::jlimit (0, 4, juce::roundToInt (a))]); }; break;
             case 8: k.s.textFromValueFunction = [] (double r)
                     {   // Recovery del MU (5 posiciones medidas, rampa lineal)
-                        static const char* txt[] = { "1 (31 dB/s)", "2 (15 dB/s)", "3 (7.3 dB/s)", "4 (3.6 dB/s)", "5 (1.8 dB/s)" };
+                        static const char* txt[] = { "1 fast", "2", "3", "4", "5 slow" };
                         return juce::String (txt[juce::jlimit (0, 4, juce::roundToInt (r))]); }; break;
             case 10: k.s.textFromValueFunction = [] (double w) { return w >= 30.95 ? juce::String ("inf") : juce::String (w, 1) + " dB"; }; break;
             case 9: k.s.textFromValueFunction = [] (double r) { return r >= 99.0 ? juce::String ("inf") : juce::String (r, 1) + ":1"; }; break;
@@ -399,28 +427,36 @@ void TitCompEditor::configureSlots (int mode)
     }
     for (int i = kLink; i <= kOut; ++i)
     {
-        const bool v = (mode == Clean || mode == DIG);
+        const bool v = (mode == Clean || mode == DIG || mode == UP);
         knobs[(size_t) i].s.setVisible (v); knobs[(size_t) i].l.setVisible (v);
     }
+    visMask = 0xffffffffu;
     layoutKnobs();
 }
 
 void TitCompEditor::layoutKnobs()
 {
     auto S = [this] (int v) { return juce::roundToInt ((double) v * scale); };
+    int vis = 0;
+    for (int i = 0; i < 8; ++i) if (i < slotCount && knobs[(size_t) i].s.isVisible()) ++vis;
+    int j = 0;
     for (int i = 0; i < 8; ++i)
     {
-        const int x = S (50 + (8 - slotCount) * 60 + i * 120);
+        const bool shown = i < slotCount && knobs[(size_t) i].s.isVisible();
+        const int x = S (50 + (8 - vis) * 60 + (shown ? j++ : j) * 120);   // los mandos que no se pueden usar desaparecen y el resto se reparte
         const int y = S (362);
         knobs[(size_t) i].l.setFont (juce::Font (juce::FontOptions (13.f * (float) scale)));
         knobs[(size_t) i].l.setBounds (x, y - S (20), S (90), S (18));
         knobs[(size_t) i].s.setBounds (x, y, S (90), S (100));
     }
-    // botón Auto Release justo debajo del mando de release
+    // botones Auto Release (y Fast Attack del SL TIT) justo debajo del mando de release
     const auto specs = slotSpecs (slotMode);
     for (int i = 0; i < (int) specs.size() && i < 8; ++i)
         if (juce::String (specs[(size_t) i].id) == "release")
-            autoBtn.setBounds (S (50 + (8 - slotCount) * 60 + i * 120), S (466), S (90), S (22));
+        {
+            autoBtn.setBounds (knobs[(size_t) i].s.getX(), S (466), S (90), S (22));
+            fastBtn.setBounds (knobs[(size_t) i].s.getX(), S (466), S (110), S (22));
+        }
 }
 
 // Refleja en los mandos lo que el modo permite (el procesador ya lo aplica siempre) y bloquea los que el original no tiene
@@ -430,7 +466,7 @@ void TitCompEditor::enforceModeLimits()
     titc::Settings s;
     s.mode = (int) std::lround (raw ("mode"));
     s.ratio = raw ("ratio"); s.knee = raw ("knee"); s.attackMs = raw ("attack"); s.releaseMs = raw ("release");
-    s.holdMs = raw ("hold"); s.autoRel = raw ("autorel") > 0.5;
+    s.holdMs = raw ("hold"); s.autoRel = raw ("autorel") > 0.5; s.slFast = raw ("slfast") > 0.5;
     titc::Settings c = s;
     titc::constrain (c);
     auto fix = [this] (const char* id, double a, double b) { if (std::abs (a - b) > 1.0e-3) setParamGesture (id, (float) b); };
@@ -440,10 +476,12 @@ void TitCompEditor::enforceModeLimits()
     if (s.mode == VCA)  { const double o = raw ("out"); fix ("out", o, juce::jlimit (-5.0, 15.0, o)); }
     if (s.mode == DXX)  { const double o = raw ("out"); fix ("out", o, juce::jlimit (-20.0, 20.0, o)); const double t = raw ("thr"); fix ("thr", t, juce::jlimit (-58.3, -8.7, t)); }
     if (s.mode == VARI) { const double o = raw ("out"); fix ("out", o, juce::jlimit (-20.0, 20.0, o)); }
+    if (s.mode == SL)   { const double o = raw ("out"); fix ("out", o, juce::jlimit (0.0, 24.0, o)); }
 
     const auto lk = titc::locksFor (s.mode);
     auto en = [] (juce::Component& comp, bool e) { comp.setEnabled (e); comp.setAlpha (e ? 1.0f : 0.28f); };
     const auto specs = slotSpecs (s.mode);
+    unsigned mask = 0;
     for (int i = 0; i < slotCount && i < (int) specs.size(); ++i)
     {
         const juce::String id (specs[(size_t) i].id);
@@ -453,16 +491,27 @@ void TitCompEditor::enforceModeLimits()
         else if (id == "ratio") e = ! lk.ratio;
         else if (id == "knee") e = ! lk.knee;
         else if (id == "hold") e = ! lk.hold;
-        en (knobs[(size_t) i].s, e);
+        mask |= (e ? 1u : 0u) << i;   // lo que el original no tiene o no se puede mover desaparece (no se atenua)
+        knobs[(size_t) i].s.setVisible (e); knobs[(size_t) i].l.setVisible (e);
     }
+    if (mask != visMask) { visMask = mask; layoutKnobs(); }
     autoBtn.setVisible (lk.autoRel);
     en (autoBtn, lk.autoRel);
+    fastBtn.setVisible (s.mode == SL);
+    loudBtn.setVisible (s.mode == AP); oldBtn.setVisible (s.mode == AP); kneeBtn.setVisible (s.mode == AP);
+    if (s.mode == AP)
+    {
+        loudBtn.setButtonText (juce::String ("Thrust ") + (s.apThrust == 2 ? "Loud" : (s.apThrust == 1 ? "Med" : "Normal")));
+        kneeBtn.setButtonText (juce::String ("Knee ") + (s.apKnee == 2 ? "Soft" : (s.apKnee == 1 ? "Med" : "Hard")));
+        auto S2 = [this] (int v) { return juce::roundToInt ((double) v * scale); };
+        loudBtn.setBounds (S2 (60), S2 (466), S2 (120), S2 (22)); oldBtn.setBounds (S2 (200), S2 (466), S2 (110), S2 (22)); kneeBtn.setBounds (S2 (330), S2 (466), S2 (110), S2 (22));
+    }
 }
 
 void TitCompEditor::timerCallback()
 {
     const int modeNow = (int) std::lround (proc.apvts.getRawParameterValue ("mode")->load());
-    if (modeNow != lastModeSeen) { lastModeSeen = modeNow; configureSlots (modeNow); applyModePreset (modeNow); }
+    if (modeNow != lastModeSeen) { prevMode = lastModeSeen; lastModeSeen = modeNow; configureSlots (modeNow); applyModePreset (modeNow); }
 
     const int osIdx = juce::jlimit (0, 3, (int) std::lround (proc.apvts.getRawParameterValue ("os")->load()));
     viewFs = proc.currentSampleRate.load() * (double) (1 << osIdx);
@@ -485,14 +534,39 @@ void TitCompEditor::timerCallback()
 
     enforceModeLimits();
     updateEnabledStates();
-    repaint (displayArea().getUnion (meterArea()).toNearestInt().expanded (24));
+    snapshotTick();
+    repaint (displayArea().getUnion (kneeArea()).getUnion (meterArea()).toNearestInt().expanded (24));
 }
 
 // ---------- geometría ----------
 juce::Rectangle<float> TitCompEditor::displayArea() const
 {
     const float s = (float) scale;
-    return { 40.f * s, 184.f * s, 1020.f * s, 106.f * s };   // EQ del sidechain, más baja
+    return { 40.f * s, 184.f * s, 505.f * s, 106.f * s };   // mitad izquierda: EQ del sidechain
+}
+juce::Rectangle<float> TitCompEditor::kneeArea() const
+{
+    const float s = (float) scale;
+    return { 555.f * s, 184.f * s, 505.f * s, 106.f * s };   // mitad derecha: curva de compresion (rodilla)
+}
+juce::Rectangle<float> TitCompEditor::kneePlot() const
+{
+    const float s = (float) scale;
+    const auto a = kneeArea();
+    return { a.getX() + 34.f * s, a.getY() + 8.f * s, a.getWidth() - 46.f * s, a.getHeight() - 24.f * s };
+}
+// entrada y salida en dB (-60..0) <-> pixeles
+juce::Point<float> TitCompEditor::kneeToXY (float inDb, float outDb) const
+{
+    const auto p = kneePlot();
+    return { p.getX() + p.getWidth() * (juce::jlimit (-60.f, 0.f, inDb) + 60.f) / 60.f,
+             p.getBottom() - p.getHeight() * (juce::jlimit (-60.f, 0.f, outDb) + 60.f) / 60.f };
+}
+juce::Point<float> TitCompEditor::kneeFromXY (juce::Point<float> q) const
+{
+    const auto p = kneePlot();
+    return { juce::jlimit (-60.f, 0.f, (q.x - p.getX()) / p.getWidth() * 60.f - 60.f),
+             juce::jlimit (-60.f, 0.f, (p.getBottom() - q.y) / p.getHeight() * 60.f - 60.f) };
 }
 juce::Rectangle<float> TitCompEditor::meterArea() const   // medidor horizontal IN / GR / OUT, arriba
 {
@@ -539,10 +613,170 @@ int TitCompEditor::findNode (juce::Point<float> p) const
     return hit;
 }
 
+// ---------- gráfico de rodilla (mitad derecha) ----------
+// Asas editables: 0 umbral, 1 y 2 bordes de la rodilla, 3 ratio. En los modos de rodilla fija solo se dibuja la curva.
+static bool kneeEditable (int mode) { return mode == Clean || mode == DIG || mode == UP; }
+
+void TitCompEditor::kneeHandles (std::array<juce::Point<float>, 4>& pos, std::array<bool, 4>& avail) const
+{
+    avail = { false, false, false, false };
+    const auto st = proc.readSettings();
+    if (! kneeEditable (st.mode)) return;
+    const double thr = st.thr + (double) proc.autoThrBase.load();
+    const double W = std::min (st.knee, 30.0);
+    auto outAt = [&] (double x) { return (float) (x - gainReductionDb (x, st)); };
+    pos[0] = kneeToXY ((float) thr, outAt (thr));  avail[0] = thr >= -60.0 && thr <= 0.0;
+    pos[1] = kneeToXY ((float) (thr - W * 0.5), outAt (thr - W * 0.5)); avail[1] = st.knee < 30.95 && thr - W * 0.5 >= -60.0;
+    pos[2] = kneeToXY ((float) (thr + W * 0.5), outAt (thr + W * 0.5)); avail[2] = st.knee < 30.95 && thr + W * 0.5 <= 0.0;
+    if (st.mode == UP) { pos[3] = kneeToXY (-60.f, outAt (-60.0)); avail[3] = true; }   // ratio: extremo izquierdo de la curva (donde mas sube)
+    else               { pos[3] = kneeToXY (0.f, outAt (0.0));     avail[3] = st.mode != DIG || st.knee < 30.95; }
+}
+
+void TitCompEditor::paintKnee (juce::Graphics& g)
+{
+    const float s = (float) scale;
+    const auto area = kneeArea();
+    g.setColour (juce::Colours::black.withAlpha (0.26f)); g.fillRoundedRectangle (area, 10.f * s);
+    g.setColour (kPink.withAlpha (0.6f));                  g.drawRoundedRectangle (area, 10.f * s, 1.2f);
+    const auto plot = kneePlot();
+    const auto st = proc.readSettings();
+    const double thr = st.thr + (double) proc.autoThrBase.load();
+
+    g.setFont (10.f * s);
+    for (int db = -60; db <= 0; db += 12)
+    {
+        const auto a = kneeToXY ((float) db, -60.f), b = kneeToXY ((float) db, 0.f);
+        g.setColour (juce::Colours::white.withAlpha (db == 0 ? 0.28f : 0.08f)); g.drawVerticalLine ((int) a.x, plot.getY(), plot.getBottom());
+        const auto c = kneeToXY (-60.f, (float) db);
+        g.drawHorizontalLine ((int) c.y, plot.getX(), plot.getRight());
+        g.setColour (juce::Colours::white.withAlpha (0.6f));
+        g.drawText (juce::String (db), (int) (a.x - 14.f * s), (int) (plot.getBottom() + 2.f * s), (int) (28.f * s), (int) (12.f * s), juce::Justification::centred);
+        g.drawText (juce::String (db), (int) (area.getX() + 2.f * s), (int) (c.y - 6.f * s), (int) (28.f * s), (int) (12.f * s), juce::Justification::centredRight);
+        (void) b;
+    }
+    // sin compresion (1:1)
+    {
+        const auto a = kneeToXY (-60.f, -60.f), b = kneeToXY (0.f, 0.f);
+        g.setColour (juce::Colours::white.withAlpha (0.25f)); g.drawLine (a.x, a.y, b.x, b.y, 1.f);
+    }
+    // zona de la rodilla
+    if (st.knee > 0.05 && st.knee < 30.95 && kneeEditable (st.mode))
+    {
+        const auto a = kneeToXY ((float) (thr - st.knee * 0.5), 0.f), b = kneeToXY ((float) (thr + st.knee * 0.5), 0.f);
+        g.setColour (kPink.withAlpha (0.12f)); g.fillRect (juce::Rectangle<float> (a.x, plot.getY(), std::max (1.f, b.x - a.x), plot.getHeight()));
+    }
+    // curva
+    {
+        juce::Path c;
+        bool first = true;
+        for (int i = 0; i <= 240; ++i)
+        {
+            const double x = -60.0 + 60.0 * (double) i / 240.0;
+            const auto p = kneeToXY ((float) x, (float) (x - gainReductionDb (x, st)));
+            if (first) { c.startNewSubPath (p); first = false; } else c.lineTo (p);
+        }
+        juce::Graphics::ScopedSaveState keep (g);
+        g.reduceClipRegion (plot.toNearestInt());
+        g.setColour (kPink.withAlpha (0.25f)); g.strokePath (c, juce::PathStrokeType (6.f * s));
+        g.setColour (kPink2);                  g.strokePath (c, juce::PathStrokeType (2.f * s));
+        // punto vivo: nivel de entrada y salida actuales
+        const float signedGr = proc.grIsBoost.load() ? -grShown : grShown;
+        const auto live = kneeToXY (inShown, inShown - signedGr);
+        g.setColour (juce::Colours::white); g.fillEllipse (live.x - 3.f * s, live.y - 3.f * s, 6.f * s, 6.f * s);
+    }
+    // asas
+    std::array<juce::Point<float>, 4> hp; std::array<bool, 4> av;
+    kneeHandles (hp, av);
+    for (int i = 0; i < 4; ++i)
+    {
+        if (! av[(size_t) i]) continue;
+        const float r = (i == 0 ? 6.f : 5.f) * s;
+        g.setColour (kneeHandle == i ? kPink : juce::Colours::black.withAlpha (0.7f));
+        if (i == 0 || i == 3) g.fillEllipse (hp[(size_t) i].x - r, hp[(size_t) i].y - r, 2 * r, 2 * r);
+        else                  g.fillRect (hp[(size_t) i].x - r, hp[(size_t) i].y - r, 2 * r, 2 * r);
+        g.setColour (kPink2);
+        if (i == 0 || i == 3) g.drawEllipse (hp[(size_t) i].x - r, hp[(size_t) i].y - r, 2 * r, 2 * r, 1.5f);
+        else                  g.drawRect (hp[(size_t) i].x - r, hp[(size_t) i].y - r, 2 * r, 2 * r, 1.5f);
+    }
+    // lectura
+    {
+        juce::String t = tr ("Umbral ", "Threshold ") + juce::String (thr, 1) + " dB";
+        if (st.mode != SL && st.mode != MU && st.mode != DXX) t += "   Ratio " + juce::String (st.ratio, 1) + ":1";
+        if (st.mode == DIG && st.knee >= 30.95) t += "   Knee inf"; else if (st.mode != DXX && st.mode != SL && st.mode != AP) t += "   Knee " + juce::String (st.knee, 1) + " dB";
+        g.setFont (juce::Font (juce::FontOptions (11.f * s, juce::Font::bold)));
+        g.setColour (juce::Colours::black.withAlpha (0.85f)); g.drawText (t, (int) (plot.getX() + 7.f * s), (int) (plot.getY() + 3.f * s) + 1, (int) (plot.getWidth() * 0.9f), (int) (14.f * s), juce::Justification::centredLeft);
+        g.setColour (juce::Colour (0xfffff0f8));              g.drawText (t, (int) (plot.getX() + 6.f * s), (int) (plot.getY() + 3.f * s), (int) (plot.getWidth() * 0.9f), (int) (14.f * s), juce::Justification::centredLeft);
+        if (! kneeEditable (st.mode))
+        {
+            g.setFont (juce::Font (juce::FontOptions (10.f * s)));
+            g.setColour (juce::Colours::white.withAlpha (0.6f));
+            g.drawText (tr ("solo lectura en este modo", "read-only in this mode"), (int) (plot.getX()), (int) (plot.getBottom() - 15.f * s), (int) (plot.getWidth() - 6.f * s), (int) (13.f * s), juce::Justification::centredRight);
+        }
+    }
+}
+
+// ---------- historial, deshacer/rehacer y A/B ----------
+juce::String TitCompEditor::snapState() const
+{
+    if (auto xml = proc.currentStateXml()) return xml->toString (juce::XmlElement::TextFormat().singleLine());
+    return {};
+}
+void TitCompEditor::restoreState (const juce::String& str)
+{
+    if (auto xml = juce::XmlDocument::parse (str))
+        if (xml->hasTagName (proc.apvts.state.getType()))
+            proc.loadStateXml (*xml);
+}
+void TitCompEditor::snapshotTick()
+{
+    if ((tick % 15) != 0) return;   // ~4 veces por segundo: se guarda un punto del historial cuando el ajuste deja de cambiar
+    const auto cur = snapState();
+    if (cur.isEmpty() || cur == history[(size_t) histPos]) { pendingSnap = {}; return; }
+    if (cur != pendingSnap) { pendingSnap = cur; return; }
+    history.resize ((size_t) histPos + 1);
+    history.push_back (cur);
+    if (history.size() > 100) history.erase (history.begin());
+    histPos = (int) history.size() - 1;
+    pendingSnap = {};
+}
+void TitCompEditor::undo()
+{
+    if (histPos <= 0) return;
+    --histPos; restoreState (history[(size_t) histPos]);
+}
+void TitCompEditor::redo()
+{
+    if (histPos + 1 >= (int) history.size()) return;
+    ++histPos; restoreState (history[(size_t) histPos]);
+}
+void TitCompEditor::toggleAB()
+{
+    abState[abCur] = snapState();
+    abCur ^= 1;
+    if (abState[abCur].isNotEmpty()) restoreState (abState[abCur]); else abState[abCur] = snapState();
+    abBtn.setButtonText (abCur == 0 ? "A" : "B");
+}
+
 // ---------- ratón ----------
 void TitCompEditor::mouseDown (const juce::MouseEvent& e)
 {
     dragBand = -1;
+    kneeHandle = -1;
+    if (kneeArea().contains (e.position))
+    {   // gráfico de rodilla: se agarra la asa más cercana (solo en los modos donde la rodilla se puede editar)
+        std::array<juce::Point<float>, 4> hp; std::array<bool, 4> av;
+        kneeHandles (hp, av);
+        float bd = 14.f * (float) scale;
+        for (int i = 0; i < 4; ++i)
+            if (av[(size_t) i]) { const float d = hp[(size_t) i].getDistanceFrom (e.position); if (d < bd) { bd = d; kneeHandle = i; } }
+        if (kneeHandle >= 0)
+        {
+            const bool dig = proc.readSettings().mode == DIG;
+            for (const char* id : { "thr", dig ? "dknee" : "knee", "ratio" })
+                if (auto* pr = proc.apvts.getParameter (id)) pr->beginChangeGesture();
+        }
+        return;
+    }
     if (e.mods.isPopupMenu())
     {
         const int hit = findNode (e.position);
@@ -578,6 +812,21 @@ void TitCompEditor::mouseDown (const juce::MouseEvent& e)
 
 void TitCompEditor::mouseDrag (const juce::MouseEvent& e)
 {
+    if (kneeHandle >= 0)
+    {
+        const auto st = proc.readSettings();
+        const double base = (double) proc.autoThrBase.load(), thrEff = st.thr + base;
+        const auto q = kneeFromXY (e.position);
+        if (kneeHandle == 0)       setParam ("thr", (float) juce::jlimit (-60.0, 15.0, (double) q.x - base));
+        else if (kneeHandle <= 2)  setParam (st.mode == DIG ? "dknee" : "knee", (float) juce::jlimit (0.0, 30.0, 2.0 * std::abs ((double) q.x - thrEff)));
+        else
+        {
+            const double R = st.mode == UP ? (thrEff + 60.0) / std::max (0.05, thrEff - (double) q.y)
+                                           : (0.0 - thrEff) / std::max (0.05, (double) q.y - thrEff);
+            setParam ("ratio", (float) juce::jlimit (1.0, 20.0, R));
+        }
+        return;
+    }
     if (dragBand < 0) return;
     setParam (pid (dragBand, "freq"), xToFreq (e.position.x));
     const int type = (int) std::lround (proc.apvts.getRawParameterValue (pid (dragBand, "type"))->load());
@@ -586,6 +835,14 @@ void TitCompEditor::mouseDrag (const juce::MouseEvent& e)
 
 void TitCompEditor::mouseUp (const juce::MouseEvent&)
 {
+    if (kneeHandle >= 0)
+    {
+        const bool dig = proc.readSettings().mode == DIG;
+        for (const char* id : { "thr", dig ? "dknee" : "knee", "ratio" })
+            if (auto* pr = proc.apvts.getParameter (id)) pr->endChangeGesture();
+        kneeHandle = -1;
+        return;
+    }
     if (dragBand >= 0)
     {
         proc.apvts.getParameter (pid (dragBand, "freq"))->endChangeGesture();
@@ -594,9 +851,24 @@ void TitCompEditor::mouseUp (const juce::MouseEvent&)
     dragBand = -1;
 }
 
+void TitCompEditor::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
+{
+    if (kneeArea().contains (e.position))
+    {   // la rueda hace la rodilla más o menos suave (en los modos donde se puede editar)
+        const auto st = proc.readSettings();
+        if (! kneeEditable (st.mode)) return;
+        const char* id = st.mode == DIG ? "dknee" : "knee";
+        const double cur = (double) proc.apvts.getRawParameterValue (id)->load();
+        setParamGesture (id, (float) juce::jlimit (0.0, st.mode == DIG ? 31.0 : 30.0, cur + (double) w.deltaY * 8.0));
+        return;
+    }
+    juce::AudioProcessorEditor::mouseWheelMove (e, w);
+}
+
 void TitCompEditor::mouseDoubleClick (const juce::MouseEvent& e)
 {
     if (e.mods.isPopupMenu()) return;
+    if (kneeArea().contains (e.position)) return;
     if (juce::Time::getMillisecondCounter() - lastCreateMs < 600) return;   // el 2º clic de la creación no apaga la banda
     const int hit = findNode (e.position);
     if (hit >= 0) toggleParam (pid (hit, "on"));
@@ -671,9 +943,12 @@ void TitCompEditor::paint (juce::Graphics& g)
         g.setColour (kPink2.withAlpha (0.55f)); g.strokePath (linePost, juce::PathStrokeType (1.2f * s));
     }
 
-    for (int i = 0; i < kNumFreqLabels; ++i)
+    static const float kCompact[] = { 20.f, 50.f, 100.f, 200.f, 500.f, 1000.f, 2000.f, 5000.f, 10000.f, 20000.f };
+    const bool narrow = disp.getWidth() < 700.f * s;   // con la mitad del ancho solo caben los rótulos principales
+    const float* labels = narrow ? kCompact : kFreqLabels; const int nLabels = narrow ? 10 : kNumFreqLabels;
+    for (int i = 0; i < nLabels; ++i)
     {
-        const float f = kFreqLabels[i];
+        const float f = labels[i];
         const bool strong = (f == 100.f || f == 1000.f || f == 10000.f);
         g.setColour (juce::Colours::white.withAlpha (strong ? 0.14f : 0.06f));
         g.drawVerticalLine ((int) freqToX (f), disp.getY(), disp.getBottom());
@@ -688,9 +963,9 @@ void TitCompEditor::paint (juce::Graphics& g)
     g.setColour (juce::Colours::white.withAlpha (0.6f));
     for (float db : { -range, -range * 0.5f, 0.f, range * 0.5f, range })
         g.drawText (fmtDb (db), (int) disp.getX() + 4, (int) dbToY (db) - 13, 40, 12, juce::Justification::left);
-    for (int i = 0; i < kNumFreqLabels; ++i)
+    for (int i = 0; i < nLabels; ++i)
     {
-        const float f = kFreqLabels[i];
+        const float f = labels[i];
         const float x = freqToX (f);
         const float w = 30.f * s;
         const int y = (int) (disp.getBottom() - 15.f * s), h = (int) (13.f * s);
@@ -729,11 +1004,13 @@ void TitCompEditor::paint (juce::Graphics& g)
         g.drawText (juce::String (b + 1), (int) (p.x - r), (int) (p.y - r), (int) (2 * r), (int) (2 * r), juce::Justification::centred);
     }
 
+    paintKnee (g);
+
     // medidor horizontal: IN, GR y OUT
     {
         const auto m = meterArea();
         struct Bar { const char* name; float v, lo, hi; bool isGr; };
-        const Bar bars[3] = { { "IN", inShown, -60.f, 0.f, false }, { "GR", grShown, 0.f, 20.f, true }, { "OUT", outShown, -60.f, 0.f, false } };
+        const Bar bars[3] = { { "IN", inShown, -60.f, 0.f, false }, { proc.grIsBoost.load() ? "UP" : "GR", grShown, 0.f, 20.f, true }, { "OUT", outShown, -60.f, 0.f, false } };
         const float rowH = 38.f * s, gap = 3.f * s;
         for (int i = 0; i < 3; ++i)
         {
@@ -821,8 +1098,10 @@ void TitCompEditor::showPresetMenu()
     m.addItem (2, tr ("Cargar preset de un archivo...", "Load preset from a file..."));
     m.addItem (3, tr ("Abrir la carpeta de presets", "Open the presets folder"));
     m.addSeparator();
-    m.addItem (4, tr ("Color activado al arrancar (instancias nuevas)", "Color on at start (new instances)"), true, colorDefault());
+    m.addItem (4, tr ("Autogain activado al arrancar (instancias nuevas)", "Autogain on at start (new instances)"), true, autogainDefault());
     m.addItem (5, tr ("Abrir el archivo de ajustes (config.txt)", "Open the settings file (config.txt)"));
+    m.addItem (8, tr ("Guardar los ajustes actuales como preset por defecto", "Save the current settings as the default preset"));
+    m.addItem (9, tr ("Borrar el preset por defecto", "Delete the default preset"), defaultPresetFile().existsAsFile());
     m.addSeparator(); { juce::PopupMenu lg; lg.addItem (6, juce::String::fromUTF8 ("Espa\xC3\xB1ol"), true, ! titlang::isEn()); lg.addItem (7, "English", true, titlang::isEn()); m.addSubMenu (tr ("Idioma", "Language"), lg); }
     juce::Component::SafePointer<TitCompEditor> safe (this);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (presetMenuBtn), [safe] (int r)
@@ -830,8 +1109,10 @@ void TitCompEditor::showPresetMenu()
         if (safe == nullptr || r == 0) return;
         if (r == 3) { presetDir().createDirectory(); presetDir().revealToUser(); return; }
         if (r == 6 || r == 7) { titlang::setEn (r == 7); if (safe != nullptr) safe->repaint(); return; }
-        if (r == 4) { saveColorDefault (! colorDefault()); return; }
-        if (r == 5) { if (! configFile().existsAsFile()) saveColorDefault (colorDefault()); configFile().revealToUser(); return; }
+        if (r == 4) { saveAutogainDefault (! autogainDefault()); return; }
+        if (r == 5) { if (! configFile().existsAsFile()) saveAutogainDefault (autogainDefault()); configFile().revealToUser(); return; }
+        if (r == 8) { if (auto xml = safe->proc.currentStateXml()) { defaultPresetFile().getParentDirectory().createDirectory(); xml->writeTo (defaultPresetFile()); } return; }
+        if (r == 9) { defaultPresetFile().deleteFile(); return; }
         const bool saving = (r == 1);
         safe->chooser = std::make_unique<juce::FileChooser> (saving ? tr ("Guardar preset", "Save preset") : tr ("Cargar preset", "Load preset"), presetDir(), "*.titc");
         const int flags = saving ? (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting)
@@ -869,18 +1150,25 @@ void TitCompEditor::resized()
     scale = getWidth() / 1100.0;
     auto S = [this] (int v) { return juce::roundToInt ((double) v * scale); };
 
-    osBox.setBounds     (S (40),  S (12), S (85),  S (26));
-    modeBox.setBounds   (S (130), S (12), S (120), S (26));
-    scSrcBox.setBounds  (S (255), S (12), S (110), S (26));
-    listenBtn.setBounds (S (370), S (12), S (100), S (26));
-    msBox.setBounds     (S (475), S (12), S (110), S (26));
-    scWarn.setBounds    (S (590), S (12), S (130), S (26));
-    presetBox.setBounds (S (725), S (12), S (100), S (26));
-    savePresetBtn.setBounds (S (829), S (12), S (62), S (26));
-    presetMenuBtn.setBounds (S (895), S (12), S (44), S (26));
-    dbBox.setBounds     (S (950), S (12), S (80),  S (26));
-    { const auto d = displayArea(); specModeBtn.setBounds ((int) d.getX() + S (10), (int) d.getY() + S (10), S (48), S (22)); }
-    colorBtn.setBounds  (S (1036), S (12), S (60), S (26));
+    osBox.setBounds     (S (40),  S (12), S (72),  S (26));
+    modeBox.setBounds   (S (116), S (12), S (112), S (26));
+    scSrcBox.setBounds  (S (232), S (12), S (100), S (26));
+    listenBtn.setBounds (S (336), S (12), S (92),  S (26));
+    msBox.setBounds     (S (432), S (12), S (100), S (26));
+    presetBox.setBounds (S (536), S (12), S (88),  S (26));
+    savePresetBtn.setBounds (S (628), S (12), S (54), S (26));
+    presetMenuBtn.setBounds (S (686), S (12), S (36), S (26));
+    abBtn.setBounds     (S (728), S (12), S (36),  S (26));
+    undoBtn.setBounds   (S (768), S (12), S (32),  S (26));
+    redoBtn.setBounds   (S (804), S (12), S (32),  S (26));
+    autoThrBtn.setBounds  (S (846), S (12), S (96),  S (26));
+    autoGainBtn.setBounds (S (946), S (12), S (114), S (26));
+    {
+        const auto d = displayArea();
+        specModeBtn.setBounds ((int) d.getX() + S (10), (int) d.getY() + S (10), S (48), S (22));
+        dbBox.setBounds ((int) d.getRight() - S (84), (int) d.getY() + S (8), S (76), S (22));
+        scWarn.setBounds ((int) d.getX() + S (66), (int) d.getY() + S (8), S (250), S (22));
+    }
 
     for (int i = 0; i < titc::kNumBands; ++i)
         bandButtons[(size_t) i].setBounds (S (44 + i * 46), S (304), S (42), S (26));

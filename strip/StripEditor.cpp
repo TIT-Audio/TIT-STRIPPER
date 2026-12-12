@@ -241,7 +241,6 @@ void StripEditor::showPresetMenu()
     }
     m.addSubMenu (tr ("Orden de arranque de las instancias nuevas", "Start order for new instances"), startMenu);
     m.addItem (5, tr ("Usar el orden actual como orden de arranque", "Use the current order as start order"));
-    m.addItem (7, tr ("Color activado al arrancar (instancias nuevas)", "Color on at start (new instances)"), true, titc::colorDefault());
     m.addItem (6, tr ("Abrir el archivo de ajustes (config.txt)", "Open the settings file (config.txt)"));
     m.addSeparator(); { juce::PopupMenu lg; lg.addItem (8, juce::String::fromUTF8 ("Espa\xC3\xB1ol"), true, ! titlang::isEn()); lg.addItem (9, "English", true, titlang::isEn()); m.addSubMenu (tr ("Idioma", "Language"), lg); }
     juce::Component::SafePointer<StripEditor> safe (this);
@@ -258,7 +257,6 @@ void StripEditor::showPresetMenu()
             for (int i = 0; i < 6; ++i) if (StripProcessor::orders()[(size_t) i] == o) { StripProcessor::saveConfiguredOrderIndex (i); break; }
             return;
         }
-        if (r == 7) { titc::saveColorDefault (! titc::colorDefault()); return; }
         if (r == 6) { if (! StripProcessor::configFile().existsAsFile()) StripProcessor::saveConfiguredOrderIndex (0); StripProcessor::configFile().revealToUser(); return; }
         const bool saving = (r == 1);
         safe->chooser = std::make_unique<juce::FileChooser> (saving ? tr ("Guardar preset", "Save preset") : tr ("Cargar preset", "Load preset"), presetDir(), "*.titstrip");

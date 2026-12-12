@@ -14,20 +14,18 @@
 - The latency reported to the DAW is the sum of the active modules (oversampling, lookahead).
 
 ## Start-up settings (config file)
-The `...` menu has **Start order for new instances**, **Use the current order as start order**, **Color on at start** and **Open the settings file**. They are saved in `config.txt`, which you can also edit by hand:
+The `...` menu has **Start order for new instances**, **Use the current order as start order** and **Open the settings file**. They are saved in `config.txt`, which you can also edit by hand:
 
     order = EQ, GATE, COMP
-    color = on
 
 - `order`: order of the three modules for a new instance (`GATE`, `COMP`, `EQ`, left to right). If the line is missing or invalid, the default `GATE, COMP, EQ` is used.
-- `color`: whether the compressor's Color button starts on or off.
 
 Location: Windows `%APPDATA%\TIT Audio\TIT STRIPPER\`, macOS `~/Library/Application Support/TIT Audio/TIT STRIPPER/`. Existing projects keep their own saved order and state.
-Factory start: Gate and Comp off, EQ on (no bands, transparent), order Gate > Comp > EQ, Color on.
+Factory start: Gate and Comp off, EQ on (no bands, transparent), order Gate > Comp > EQ.
 
 ## Modules
 - **Gate/Expander**: threshold, range (up to 90 dB), ratio (1:1 to infinity = hard gate), attack, hold, release, hysteresis, lookahead (up to 10 ms), high-pass and low-pass detection filters with slopes from 6 to 96 dB/oct, 3-band graphic EQ with spectrum analyser, stereo link, internal/external sidechain and **SC Listen**. Curve display with the working point and a reduction meter.
-- **TIT COMP**: modes Clean, VCA, FET, FET B, OP, FAIR, MU, DXX and DIGITAL, with the **Color** switch. See the TIT-COMP repository.
+- **TIT COMP**: modes Clean, VCA, FET, FET B, TUBE, FAIR, MU, DXX, DIGITAL, UPWARD, SL and AP, each with its own measured saturation and colour (no switch), plus Autogain, Auto Threshold, A/B, undo/redo and an editable knee graph. See the TIT-COMP repository.
 - **TIT Q**: 32 dynamic bands, spectral dynamics (SP), character bands and minimum / linear / mixed phase. See the TIT-Q repository.
 
 ## Install
@@ -45,4 +43,4 @@ All trademarks belong to their owners; TIT STRIPPER is not affiliated with or en
 ---
 
 ## Resumen en español
-TIT STRIPPER es un channel strip gratuito (VST3 y AU) con Gate/Expander, TIT COMP y TIT Q en un solo plugin, con el orden de los módulos configurable y presets de todo el conjunto. El menú `...` permite elegir el orden y el estado de Color con los que arrancan las instancias nuevas (se guarda en `config.txt`). Licencia AGPLv3.
+TIT STRIPPER es un channel strip gratuito (VST3 y AU) con Gate/Expander, TIT COMP y TIT Q en un solo plugin, con el orden de los módulos configurable y presets de todo el conjunto. El menú `...` permite elegir el orden con el que arrancan las instancias nuevas (se guarda en `config.txt`). Licencia AGPLv3.

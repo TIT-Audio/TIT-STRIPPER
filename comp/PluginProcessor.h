@@ -36,12 +36,16 @@ public:
     void setStateInformation (const void*, int) override;
 
     titq::BandSettings readBandSettings (int band) const;
+    titc::Settings readSettings() const;          // ajustes efectivos (ya acotados a lo que permite cada modo); los usa tambien el grafico de rodilla
 
     juce::AudioProcessorValueTreeState apvts;
     std::atomic<double> currentSampleRate { 44100.0 };
     std::atomic<float> grDb { 0.f };              // reducción de ganancia actual (dB, >= 0)
     std::atomic<float> inDb { -120.f }, outDb { -120.f };   // picos de entrada y salida (dBFS)
     std::atomic<bool> extScActive { false };
+    std::atomic<bool> grIsBoost { false };        // modo UPWARD: grDb es un aumento de ganancia
+    std::atomic<float> autoThrBase { 0.f };       // Auto Threshold: nivel medio de entrada (dB) que se suma al Threshold (0 con el interruptor apagado)
+    std::atomic<float> autogainDb { 0.f };        // Autogain: correccion aplicada ahora (dB)
     titspec::StereoFeed analyzerPre, analyzerPost;   // el motor calibrado (igual que TIT METER) corre en la interfaz
 
 private:
@@ -55,7 +59,6 @@ private:
         bool wasOn = false, active = false;
     };
 
-    titc::Settings readSettings() const;
     void setOversampling (int index);
     void updateLatency();
     void updateBands (double osFs);
@@ -71,12 +74,16 @@ private:
     int delayPos = 0;
     std::array<titc::Ballistics, 2> bal;
     std::array<titc::Timbre, 2> colorTimbre;
+    titq::Biquad apHs, apHp;   // filtro del detector de AP TIT (Thrust): shelf de agudos + paso alto
     titq::Biquad muHp, muHp1;   // filtro de sidechain de TIT MU: 2o orden + 1er orden (medido en un compresor variable-mu de referencia)
     std::array<double, 2> det { 0.0, 0.0 };
+    std::array<double, 2> slRip { 0.0, 0.0 };   // SL TIT: parte rapida de la reduccion (el 3er armonico comprimiendo del original)
+    std::array<double, 2> opRip { 0.0, 0.0 }, opRip2 { 0.0, 0.0 };   // TUBE TIT: detector rapido (3er armonico comprimiendo)
     std::array<titc::PeakEst, 2> peakEst;
 
     juce::AudioBuffer<float> scBuf;
-    float lastOutGain = 1.f;
+    float lastOutGain = 1.f, lastAutoGain = 1.f;
+    double agIn = 0.0, agOut = 0.0, agDb = 0.0, autoBase = -30.0;   // Autogain / Auto Threshold: potencias medias suavizadas (~2 s)
     int lastMode = -1;   // para unificar el estado de la balistica al cambiar de modo (sin saltos)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TitCompProcessor)

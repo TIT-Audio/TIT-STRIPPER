@@ -9,18 +9,20 @@ juce::File configFile()
                .getChildFile ("TIT Audio").getChildFile (JucePlugin_Name).getChildFile ("config.txt");
 }
 
-bool colorDefault()
+bool autogainDefault()
 {
     const auto f = configFile();
-    return f.existsAsFile() ? titcfg::parseOnOff (titcfg::getValue (f.loadFileAsString().toStdString(), "color"), true) : true;
+    return f.existsAsFile() ? titcfg::parseOnOff (titcfg::getValue (f.loadFileAsString().toStdString(), "autogain"), false) : false;
 }
 
-void saveColorDefault (bool on)
+juce::File defaultPresetFile() { return configFile().getSiblingFile ("default.titc"); }
+
+void saveAutogainDefault (bool on)
 {
     const auto f = configFile();
     f.getParentDirectory().createDirectory();
     const std::string old = f.existsAsFile() ? f.loadFileAsString().toStdString() : std::string();
-    f.replaceWithText (juce::String (titcfg::setValue (old, "color", on ? "on" : "off")));
+    f.replaceWithText (juce::String (titcfg::setValue (old, "autogain", on ? "on" : "off")));
 }
 
 static juce::String trimNum (float v, int maxDecimals)
@@ -76,7 +78,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     layout.add (makeFloat ("attack",  "Attack",     0.01f, 250.f,  10.f, 5.f,   "ms",  2, 0.f));
     layout.add (makeFloat ("release", "Release",    5.f, 5000.f,  120.f, 150.f, "ms",  2, 0.f));
     layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "autorel", 1 }, "Auto Release", false));
-    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "color", 1 }, "Color", colorDefault()));
+    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "autogain", 1 }, "Autogain", autogainDefault()));
+    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "autothr", 1 }, "Auto Threshold", false));
+    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "slfast", 1 }, "SL Fast Attack", false));
+    layout.add (makeFloat ("slthr",   "SL Threshold", -20.f, 10.f, -10.f, 0.f, "", 1, 0.1f));
+    layout.add (makeFloat ("slratio", "SL Ratio",      1.5f, 100.f,  4.f, 4.f, "", 1, 0.1f));
+    layout.add (makeFloat ("apthr",   "AP Threshold", -20.f, 10.f, -15.f, 0.f, "", 1, 0.1f));
+    layout.add (makeFloat ("apratio", "AP Ratio",      1.5f, 100.f,  4.f, 4.f, "", 1, 0.1f));
+    layout.add (makeFloat ("apknee",  "AP Knee",       0.f, 2.f, 0.f, 0.f, "", 0, 1.f));
+    layout.add (makeFloat ("apthrust", "AP Thrust", 0.f, 2.f, 1.f, 1.f, "", 0, 1.f));   // 0 Normal / 1 Med / 2 Loud
+    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "apold", 1 }, "AP Type Old", false));
     layout.add (makeFloat ("fin",     "FET Input",   0.f, 48.f,   12.f, 0.f,   "",    1, 0.1f));
     layout.add (makeFloat ("fout",    "FET Output",  0.f, 48.f,   29.f, 0.f,   "",    1, 0.1f));
     layout.add (makeFloat ("pr",      "Peak Reduction", 0.f, 100.f, 40.f, 0.f,  "",    1, 0.1f));
