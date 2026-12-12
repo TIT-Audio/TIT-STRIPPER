@@ -82,7 +82,7 @@ void TitCompProcessor::prepareToPlay (double sampleRate, int)
     delayPos = 0;
     for (auto& b : bal) b.reset();
     for (auto& c : colorTimbre) c.reset();
-    det = { 0.0, 0.0 }; slRip = { 0.0, 0.0 }; opRip = { 0.0, 0.0 }; opRip2 = { 0.0, 0.0 };
+    det = { 0.0, 0.0 }; slRip = { 0.0, 0.0 }; opRip = { 0.0, 0.0 }; opRip2 = { 0.0, 0.0 }; xLp = { 0.0, 0.0 };
     for (auto& pe : peakEst) pe.reset();
     scBuf.setSize (2, kChunk);
     lastOutGain = juce::Decibels::decibelsToGain (P (apvts, "out"));
@@ -177,6 +177,7 @@ void TitCompProcessor::processCore (juce::dsp::AudioBlock<float>& m, juce::dsp::
     const Coefs cc = makeCoefs (s, osFs);
     const double opRipA = std::exp (-1.0 / ((s.mode == VCA ? 1.0e-3 : s.mode == AP ? 1.5e-3 : 0.3e-3) * osFs));
     const double opRipK = s.mode == VCA ? 0.15 : s.mode == AP ? 0.02 : 0.06;
+    const double xLpA = std::exp (-1.0 / (1.0e-3 * osFs));
     const double slRipA = 1.0 - std::exp (-1.0 / (0.1e-3 * osFs));
 
     const int dlen = (int) delayBuf[0].size();
@@ -214,14 +215,20 @@ void TitCompProcessor::processCore (juce::dsp::AudioBlock<float>& m, juce::dsp::
                 opRip[(size_t) ch] = opRipA * opRip[(size_t) ch] + (1.0 - opRipA) * px * px;
                 double rp = opRip[(size_t) ch];
                 if (s.mode == AP) { opRip2[(size_t) ch] = opRipA * opRip2[(size_t) ch] + (1.0 - opRipA) * rp; rp = opRip2[(size_t) ch]; }   // API: filtro de 2 polos (3er armonico cae ~40 dB de 100 Hz a 1 kHz)
-                e += opRipK * (gainReductionDb (10.0 * std::log10 (rp + 1.0e-12) + dt.offsetDb, s) - e);
+                e += opRipK * (s.mode == VCA ? std::pow (opRip[(size_t) ch] / 0.063 + 1.0e-9, 0.2) : 1.0) * (gainReductionDb (10.0 * std::log10 (rp + 1.0e-12) + dt.offsetDb, s) - e);
             }
             grLast = std::max (grLast, e); grBoost = std::max (grBoost, -e);
 
             auto& d = delayBuf[(size_t) ch];
             d[(size_t) delayPos] = m.getSample (ch, i);
             int rp = delayPos - L; if (rp < 0) rp += dlen;
-            const float delayed = (float) colorPre (s, (double) d[(size_t) rp]);
+            double cp = colorPre (s, (double) d[(size_t) rp]);
+            if (s.mode == VARI)
+            {   // el 2o armonico de los graves del original (100 Hz: -57..-33 dB, 14-19 dB mas que a 1 kHz): modulacion de ganancia con la senal filtrada (1 ms)
+                xLp[(size_t) ch] = xLpA * xLp[(size_t) ch] + (1.0 - xLpA) * (double) sc.getSample (ch, i);
+                cp *= 1.0 + 0.05 * std::pow (s.colA, 0.4) * xLp[(size_t) ch];
+            }
+            const float delayed = (float) cp;
 
             const float g = (float) std::exp (-e * 0.11512925464970229);
             float out = delayed + mix * (delayed * g - delayed);
