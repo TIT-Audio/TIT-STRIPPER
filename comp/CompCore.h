@@ -74,7 +74,7 @@ inline void constrain (Settings& s) noexcept
         case VCA:
             s.attackMs = snapLog (s.attackMs, vcaA, 6); s.releaseMs = snapLog (s.releaseMs, vcaR, 4);
             s.ratio = snapLog (s.ratio, vcaRat, 3);
-            s.knee = s.ratio < 3.0 ? 17.6 : (s.ratio < 7.0 ? 9.6 : 4.2);   // medido: la rodilla depende del boton de ratio (2:1 ancha, 10:1 casi dura)
+            s.knee = s.ratio < 3.0 ? 31.7 : (s.ratio < 7.0 ? 12.8 : 0.7);   // medido en el SSL G de Waves (7 curvas, error 0.25 dB): la rodilla depende del boton de ratio (2:1 muy ancha, 10:1 dura)
             s.holdMs = 0.0; break;
         case FET:
         case FETB:
@@ -104,6 +104,46 @@ inline void constrain (Settings& s) noexcept
 }
 
 // Traduce los mandos propios de cada original a umbral interno (dBFS) y ganancia de salida (medido en un DAW con los originales)
+// SL TIT: la ganancia en reposo (por debajo del umbral) del original cambia con el umbral y el ratio (medido con tonos de -60 dBFS):
+// ratio 2: +1.34 .. -3.01 dB para umbral -20 .. +10; el ratio la sube (tabla por umbral); a +10 vale -3.01 con cualquier ratio
+inline double logTable (double x, const double* xs, const double* ys, int n) noexcept;
+inline double slRestGain (double thr, double ratio) noexcept
+{
+    static const double tx[] = { -20.0, -15.0, -10.0, -5.0, 0.0, 5.0, 10.0 };
+    static const double g2[] = { 1.34, -0.32, -1.14, -1.67, -2.08, -2.47, -3.01 };
+    static const double dx[] = { -20.0, -10.0, 0.0, 10.0 };
+    static const double dd[4][5] = { { -0.55, 0.0, 1.75, 2.82, 3.29 }, { -0.55, 0.0, 1.11, 1.89, 2.94 }, { -0.3, 0.0, 0.56, 0.95, 1.12 }, { 0.0, 0.0, 0.0, 0.0, 0.0 } };
+    static const double rx[] = { 1.5, 2.0, 4.0, 10.0, 100.0 };
+    auto lerp = [&] (const double* y) noexcept
+    {
+        const double u = std::clamp (thr, tx[0], tx[6]);
+        int i = 1; while (i < 6 && u > tx[i]) ++i;
+        return y[i - 1] + (u - tx[i - 1]) / (tx[i] - tx[i - 1]) * (y[i] - y[i - 1]);
+    };
+    const double u = std::clamp (thr, -20.0, 10.0);
+    int k = 1; while (k < 3 && u > dx[k]) ++k;
+    const double w = (u - dx[k - 1]) / (dx[k] - dx[k - 1]);
+    double col[5];
+    for (int n = 0; n < 5; ++n) col[n] = (1.0 - w) * dd[k - 1][n] + w * dd[k][n];
+    return lerp (g2) + logTable (std::clamp (ratio, 1.5, 100.0), rx, col, 5);
+}
+
+// AP TIT: ganancia en reposo del original segun umbral y ratio (medida con tonos de -60 dBFS, Thrust med, Type new):
+// vale -2.74 dB con el umbral en +10 y sube al bajar el umbral, en proporcion a la pendiente de compresion (Type old: pendiente 0.547 en vez de 0.955)
+inline double apRestGain (double thr, double ratio, bool old) noexcept
+{
+    static const double tx[] = { -20.0, -10.0, 0.0, 10.0 };
+    static const double rx[] = { 1.5, 2.0, 4.0, 10.0, 100.0 };
+    static const double gg[4][5] = { { 3.8, 4.65, 7.79, 9.58, 10.54 }, { 3.0, 3.59, 6.0, 7.38, 8.12 }, { 1.4, 1.97, 3.32, 4.09, 4.5 }, { 0.0, 0.0, 0.0, 0.0, 0.0 } };   // sobre el valor a +10
+    const double u = std::clamp (thr, -20.0, 10.0);
+    int k = 1; while (k < 3 && u > tx[k]) ++k;
+    const double w = (u - tx[k - 1]) / (tx[k] - tx[k - 1]);
+    double col[5];
+    for (int n = 0; n < 5; ++n) col[n] = (1.0 - w) * gg[k - 1][n] + w * gg[k][n];
+    const double d = logTable (std::clamp (ratio, 1.5, 100.0), rx, col, 5);
+    return -2.74 + d * (old ? 0.547 / 0.955 : 1.0);
+}
+
 inline void derive (Settings& s) noexcept
 {
     s.makeupDb = s.outParam;
@@ -152,9 +192,10 @@ inline void derive (Settings& s) noexcept
         case DXX:   // compresor VCA de referencia medido: Threshold en dBFS directo (knob .01..3 V: -58.3..-8.7 dBFS, 1 = -18.26); Output Gain -20..+20
             s.makeupDb = std::clamp (s.outParam, -20.0, 20.0); break;
         case AP:    // compresor de bus API medido: umbral efectivo = mando - 23.7 dB; Thrust filtra el detector (normal plano; med y loud realzan agudos y cortan graves), Type old 3.8 dB; Output -24..+24
-            s.thr = s.apThr - 23.7 + (s.apThrust == 2 ? -0.2 : 0.24) - (s.apOld ? 3.8 : 0.0);   // el filtro del detector (Thrust) aporta su ganancia a 1 kHz (0 / 0.23 / 5.0 dB) s.makeupDb = std::clamp (s.outParam, -24.0, 24.0); break;
+            s.thr = s.apThr - 23.7 + (s.apThrust == 2 ? -0.2 : 0.24) - (s.apOld ? 3.8 : 0.0);   // el filtro del detector (Thrust) aporta su ganancia a 1 kHz (0 / 0.23 / 5.0 dB)
+            s.makeupDb = std::clamp (s.outParam, -24.0, 24.0) + apRestGain (s.apThr, s.apRatio, s.apOld); break;
         case SL:    // compresor del canal SSL medido: el inicio de la reduccion es -33 dBFS con el mando en -10 y sube 0.92 dB por dB de mando; Make Up 0..24 dB
-            s.thr = 0.92 * (s.slThr + 10.0) - 33.0; s.makeupDb = std::clamp (s.outParam, 0.0, 24.0); break;
+            s.thr = 0.92 * (s.slThr + 10.0) - 33.0; s.makeupDb = std::clamp (s.outParam, 0.0, 24.0) + slRestGain (s.slThr, s.slRatio); break;
         default: break;
     }
 }
@@ -340,11 +381,16 @@ inline double gainReductionDb (double x, const Settings& s) noexcept
         return std::clamp (gr, 0.0, std::max (0.0, s.range));
     }
     double R = std::max (1.0, s.ratio);
-    if (s.mode == VCA) R = s.ratio < 3.0 ? 1.76 : (s.ratio < 7.0 ? 2.06 : 3.74);   // medido: pendiente efectiva de los botones 2/4/10
+    if (s.mode == VCA) R = s.ratio < 3.0 ? 2.54 : (s.ratio < 7.0 ? 3.47 : 7.49);   // medido en el SSL G de Waves: pendiente efectiva de los botones 2/4/10
     if (s.mode == FET) R = std::pow (R, 1.1);    // FET (LN) medido: la pendiente efectiva de los botones 4/8/12/20 sube a ~5/10/15/27:1   // medido en el VCA bus: ratio 2/4/10 se comporta como ~1.8/3.3/7
     double thr = s.thr;
     if (s.mode == VCA)
-        thr *= s.ratio < 3.0 ? 1.54 : (s.ratio < 7.0 ? 1.139 : 0.807);   // medido: el umbral efectivo se desplaza con el boton de ratio (las curvas se cruzan en ~8 dB de reduccion a 0 dBFS)
+        thr = (s.ratio < 3.0 ? -25.45 : (s.ratio < 7.0 ? -23.83 : -21.23)) + 1.489 * std::clamp (s.thr, -15.0, 15.0);   // medido: umbral efectivo = base del boton de ratio + 1.489 dB por unidad del mando (-15..+15)
+    if (s.mode == VCA)
+    {   // medido en el SSL G: la reduccion estable crece al acortar el ataque (mando 0.3/1/3/10/30 ms: +1.5/+1.3/+0.9/0/-2.0 dB respecto a 10 ms)
+        static const double ax[] = { 0.1, 0.3, 1.0, 3.0, 10.0, 30.0 }, ay[] = { 1.6, 1.53, 1.34, 0.89, 0.0, -2.03 };
+        thr -= logTable (std::clamp (s.attackMs, 0.1, 30.0), ax, ay, 6) / (1.0 - 1.0 / R);
+    }
     if (s.mode == FET || s.mode == FETB)
     {   // FET medido (LN y Rev A): al subir el boton de ratio (4/8/12/20) el umbral efectivo sube ~0/2.9/3.8/5.3 dB
         static const double rx[] = { 4.0, 8.0, 12.0, 20.0 }, ry[] = { 0.0, 2.9, 3.8, 5.3 };
@@ -420,9 +466,14 @@ inline Coefs makeCoefs (const Settings& s, double fs) noexcept
     const bool fet = (s.mode == FET || s.mode == FETB);
     double atkMs = std::max (fet ? 0.02 : 0.01, s.attackMs);
     if (s.mode == VCA)
-    {   // medido en el VCA bus (mando 0.1/0.3/1/3/10/30 ms): la reducción llega al 63 % en ~1/1/2/6/16/37 ms
-        static const double kx[] = { 0.1, 0.3, 1.0, 3.0, 10.0, 30.0 }, ky[] = { 0.5, 0.8, 1.5, 4.5, 13.0, 34.0 };
+    {   // medido en el VCA bus (mando 0.1/0.3/1/3/10/30 ms): la reducción llega al 63 % en ~0.5/1/2/4/8/21 ms (SSL G de Waves)
+        static const double kx[] = { 0.1, 0.3, 1.0, 3.0, 10.0, 30.0 }, ky[] = { 0.3, 0.5, 1.25, 3.1, 8.5, 20.0 };
         atkMs = logTable (atkMs, kx, ky, 6);
+    }
+    if (s.mode == AP)
+    {   // API-2500 medido (umbral -15, ratio 4): mando 0.03/0.1/0.3/1/3/10/30 ms -> constante 1.4/2/4/10/22/30/55 ms
+        static const double ax[] = { 0.03, 0.1, 0.3, 1.0, 3.0, 10.0, 30.0 }, ay[] = { 1.4, 2.0, 4.0, 10.0, 22.0, 30.0, 55.0 };
+        atkMs = logTable (std::clamp (s.attackMs, 0.03, 30.0), ax, ay, 7);
     }
     if (fet)
     {   // FET medido (Rev E): del mando mas rapido al mas lento la reduccion llega al 63 % en ~0.15 ms .. ~3 ms
@@ -441,9 +492,14 @@ inline Coefs makeCoefs (const Settings& s, double fs) noexcept
     // medido en un compresor de bus tipo VCA bus: la constante de liberación es ~0.42 x el valor del mando (exponencial única)
     double relMs = std::max (1.0, s.releaseMs);
     if (s.mode == VCA)
-    {   // mando 0.1/0.3/0.6/1.2 s -> constante 90/131/267/567 ms (exponencial única)
-        static const double rx[] = { 100.0, 300.0, 600.0, 1200.0 }, ry[] = { 90.0, 131.0, 267.0, 567.0 };
-        relMs = (relMs >= 1200.0) ? relMs * (567.0 / 1200.0) : logTable (relMs, rx, ry, 4);
+    {   // SSL G de Waves: mando 0.1/0.3/0.6/1.2 s -> constante 43/66/145/314 ms (exponencial única)
+        static const double rx[] = { 100.0, 300.0, 600.0, 1200.0 }, ry[] = { 43.0, 66.5, 145.0, 314.0 };
+        relMs = (relMs >= 1200.0) ? relMs * (314.0 / 1200.0) : logTable (relMs, rx, ry, 4);
+    }
+    if (s.mode == AP)
+    {   // API-2500 medido (umbral -14.7, ratio 4, ataque 1 ms): mando 0.05/0.1/0.2/0.5/1/3 s -> constante 18/40/60/300/550/3000 ms
+        static const double rx[] = { 50.0, 100.0, 200.0, 500.0, 1000.0, 3000.0 }, ry[] = { 18.0, 40.0, 60.0, 300.0, 550.0, 3000.0 };
+        relMs = logTable (std::clamp (relMs, 50.0, 3000.0), rx, ry, 6);
     }
     if (s.mode == SL)
     {   // medido: release 0.18 s -> ~32 ms, 0.36 s -> ~40 ms, 1.91 s -> ~0.9 s (constante de la exponencial)
@@ -460,7 +516,7 @@ inline Coefs makeCoefs (const Settings& s, double fs) noexcept
     {   // VCA bus en Auto (medido): arranque rápido pequeño (~11 % en 50 ms) y cola lenta de ~2 s
         c.dual = true; c.wFast = 0.1;
         c.aRf = std::exp (-1.0 / (0.05 * fs));
-        c.tauSlowBase = 2.0; c.k0 = 1.0; c.k1 = 0.0;
+        c.tauSlowBase = 2.8; c.k0 = 1.0; c.k1 = 0.0;
     }
     else if (s.mode == OPTO)
     {   // célula óptica: la liberación es rápida al principio y luego lenta, y depende de cuánto tiempo lleva comprimiendo

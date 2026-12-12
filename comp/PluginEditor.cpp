@@ -393,7 +393,7 @@ void TitCompEditor::configureSlots (int mode)
         {   // recorrido de la ruleta = rango real del original en cada modo
             const juce::String id (sp.id);
             k.s.lo = k.s.hi = -1.0;
-            if (mode == VCA)       { if (id == "attack") { k.s.lo = 0.1;  k.s.hi = 30.0; }  if (id == "release") { k.s.lo = 100.0; k.s.hi = 1200.0; }  if (id == "ratio") { k.s.lo = 2.0; k.s.hi = 10.0; } }
+            if (mode == VCA)       { if (id == "attack") { k.s.lo = 0.1;  k.s.hi = 30.0; }  if (id == "release") { k.s.lo = 100.0; k.s.hi = 1200.0; }  if (id == "ratio") { k.s.lo = 2.0; k.s.hi = 10.0; }  if (id == "thr") { k.s.lo = -15.0; k.s.hi = 15.0; } }
             else if (mode == FET || mode == FETB) { if (id == "attack") { k.s.lo = 0.02; k.s.hi = 0.8; }  if (id == "release") { k.s.lo = 50.0; k.s.hi = 1100.0; }  if (id == "ratio") { k.s.lo = 4.0; k.s.hi = 20.0; } }
             else if (mode == DXX) { if (id == "thr") { k.s.lo = -58.3; k.s.hi = -8.7; }  if (id == "out") { k.s.lo = -20.0; k.s.hi = 20.0; } }
             else if (mode == VARI) { if (id == "release") { k.s.lo = 100.0; k.s.hi = 2500.0; } }
@@ -473,7 +473,7 @@ void TitCompEditor::enforceModeLimits()
     fix ("ratio", s.ratio, c.ratio); fix ("knee", s.knee, c.knee); fix ("attack", s.attackMs, c.attackMs);
     fix ("release", s.releaseMs, c.releaseMs); fix ("hold", s.holdMs, c.holdMs);
     if (s.autoRel != c.autoRel) setParamGesture ("autorel", c.autoRel ? 1.f : 0.f);
-    if (s.mode == VCA)  { const double o = raw ("out"); fix ("out", o, juce::jlimit (-5.0, 15.0, o)); }
+    if (s.mode == VCA)  { const double o = raw ("out"); fix ("out", o, juce::jlimit (-5.0, 15.0, o)); const double t = raw ("thr"); fix ("thr", t, juce::jlimit (-15.0, 15.0, t)); }
     if (s.mode == DXX)  { const double o = raw ("out"); fix ("out", o, juce::jlimit (-20.0, 20.0, o)); const double t = raw ("thr"); fix ("thr", t, juce::jlimit (-58.3, -8.7, t)); }
     if (s.mode == VARI) { const double o = raw ("out"); fix ("out", o, juce::jlimit (-20.0, 20.0, o)); }
     if (s.mode == SL)   { const double o = raw ("out"); fix ("out", o, juce::jlimit (0.0, 24.0, o)); }
