@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "ApThrust.h"
 #include "TitLang.h"
 #include <BinaryData.h>
 
@@ -990,6 +991,27 @@ void TitCompEditor::paint (juce::Graphics& g)
     }
     g.setColour (kPink.withAlpha (0.25f)); g.strokePath (curve, juce::PathStrokeType (7.f * s));
     g.setColour (kPink2);                  g.strokePath (curve, juce::PathStrokeType (2.2f * s));
+
+    // AP TIT: curva del filtro Thrust (solo se muestra, el detector la aplica por dentro)
+    {
+        const int thrust = (int) std::lround ((double) proc.apvts.getRawParameterValue ("apthrust")->load());
+        if ((int) std::lround ((double) proc.apvts.getRawParameterValue ("mode")->load()) == titc::AP && thrust > 0)
+        {
+            const bool old = proc.apvts.getRawParameterValue ("apold")->load() > 0.5f;
+            juce::Path th;
+            for (int i = 0; i <= steps; ++i)
+            {
+                const float x = disp.getX() + disp.getWidth() * (float) i / (float) steps;
+                const float y = dbToY ((float) titc::apThrustDb (thrust, old, xToFreq (x), viewFs));
+                if (i == 0) th.startNewSubPath (x, y); else th.lineTo (x, y);
+            }
+            juce::Path dashed; const float dl[] = { 6.f * s, 4.f * s };
+            juce::PathStrokeType (1.8f * s).createDashedStroke (dashed, th, dl, 2);
+            g.setColour (juce::Colours::white.withAlpha (0.85f)); g.fillPath (dashed);
+            g.setFont (juce::Font (juce::FontOptions (10.f * s)));
+            g.drawText (juce::String ("Thrust ") + (thrust == 2 ? "Loud" : "Med"), (int) (disp.getRight() - 90.f * s), (int) (disp.getY() + 4.f * s), (int) (84.f * s), (int) (12.f * s), juce::Justification::centredRight);
+        }
+    }
 
     for (int b = 0; b < titc::kNumBands; ++b)
     {
