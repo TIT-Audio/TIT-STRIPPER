@@ -151,9 +151,14 @@ void TitCompProcessor::processCore (juce::dsp::AudioBlock<float>& m, juce::dsp::
 
     if (s.mode == AP && s.apThrust > 0)
     {   // Thrust del compresor de bus API medido por frecuencia (D_frecuencias a 31.5 Hz..12 kHz con umbral bajo y ratio infinito, respecto a Normal): med = shelf +12.1 dB a 7.3 kHz y paso alto ~17 Hz; loud = shelf +16.4 dB a 4.8 kHz y shelf grave -16.5 dB a 87 Hz (+3.9 dB de ganancia)
-        if (s.apThrust == 1) { apHs.set (titq::Biquad::highShelf (osFs, 7283.0, 0.448, 12.079)); apHp.set (titq::Biquad::highpass (osFs, 17.361, 0.3)); }
+        if (s.apOld)   // Type old: el mismo filtro con la mitad de decibelios (medido)
+        {
+            if (s.apThrust == 1) { apHs.set (titq::Biquad::highShelf (osFs, 6986.9, 0.46, 5.854)); apHp.set (titq::Biquad::lowShelf (osFs, 30.0, 0.452, -6.063)); }
+            else                 { apHs.set (titq::Biquad::highShelf (osFs, 4823.9, 0.41, 8.344)); apHp.set (titq::Biquad::lowShelf (osFs, 89.18, 0.442, -8.332)); }
+        }
+        else if (s.apThrust == 1) { apHs.set (titq::Biquad::highShelf (osFs, 7283.0, 0.448, 12.079)); apHp.set (titq::Biquad::highpass (osFs, 17.361, 0.3)); }
         else                 { apHs.set (titq::Biquad::highShelf (osFs, 4836.3, 0.415, 16.411)); apHp.set (titq::Biquad::lowShelf (osFs, 87.269, 0.446, -16.538)); }
-        const float g = (float) std::pow (10.0, (s.apThrust == 1 ? -0.176 : 3.908) / 20.0);
+        const float g = (float) std::pow (10.0, (s.apOld ? (s.apThrust == 1 ? -0.046 : 1.992) : (s.apThrust == 1 ? -0.176 : 3.908)) / 20.0);
         for (int ch = 0; ch < numCh; ++ch)
         {
             float* d = sc.getChannelPointer ((size_t) ch);
