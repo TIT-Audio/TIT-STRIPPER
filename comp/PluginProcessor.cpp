@@ -223,10 +223,11 @@ void TitCompProcessor::processCore (juce::dsp::AudioBlock<float>& m, juce::dsp::
             d[(size_t) delayPos] = m.getSample (ch, i);
             int rp = delayPos - L; if (rp < 0) rp += dlen;
             double cp = colorPre (s, (double) d[(size_t) rp]);
-            if (s.mode == VARI)
+            if (s.mode == VARI || s.mode == VCA)
             {   // el 2o armonico de los graves del original (100 Hz: -57..-33 dB, 14-19 dB mas que a 1 kHz): modulacion de ganancia con la senal filtrada (1 ms)
                 xLp[(size_t) ch] = xLpA * xLp[(size_t) ch] + (1.0 - xLpA) * (double) sc.getSample (ch, i);
-                cp *= 1.0 + 0.05 * std::pow (s.colA, 0.4) * xLp[(size_t) ch];
+                if (s.mode == VARI) cp *= 1.0 + 0.05 * std::pow (s.colA, 0.4) * xLp[(size_t) ch];
+                else cp *= 1.0 + 0.0003 * xLp[(size_t) ch] / std::pow (std::max (opRip[(size_t) ch], 1.0e-3), 0.875);   // VCA: 2o armonico de graves (-53 / -66 / -76 dB a 100 Hz, baja con el nivel), medido en el compresor de bus de referencia
             }
             const float delayed = (float) cp;
 
