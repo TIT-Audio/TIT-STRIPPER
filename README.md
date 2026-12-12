@@ -1,6 +1,6 @@
 # TIT STRIPPER
 
-**Free channel strip (VST3 for Windows and macOS, AU for macOS)** with three modules in one plugin: **Gate/Expander**, **TIT COMP** (the compressor with all its modes) and **TIT Q** (the 10-band dynamic equaliser). Reorder the modules as you like and save the whole strip as a preset. No registration, no ads, no limits.
+**Free channel strip (VST3 for Windows and macOS, AU for macOS)** with three modules in one plugin: **Gate/Expander**, **TIT COMP** (the compressor with all its modes) and **TIT Q** (the 32-band dynamic equaliser with spectral dynamics). Reorder the modules as you like and save the whole strip as a preset. No registration, no ads, no limits.
 
 ![TIT STRIPPER, compressor module](docs/tit-stripper-comp.jpg)
 
@@ -28,7 +28,7 @@ Factory start: Gate and Comp off, EQ on (no bands, transparent), order Gate > Co
 ## Modules
 - **Gate/Expander**: threshold, range (up to 90 dB), ratio (1:1 to infinity = hard gate), attack, hold, release, hysteresis, lookahead (up to 10 ms), high-pass and low-pass detection filters with slopes from 6 to 96 dB/oct, 3-band graphic EQ with spectrum analyser, stereo link, internal/external sidechain and **SC Listen**. Curve display with the working point and a reduction meter.
 - **TIT COMP**: modes Clean, VCA, FET, FET B, OP, FAIR, MU, DXX and DIGITAL, with the **Color** switch. See the TIT-COMP repository.
-- **TIT Q**: 10 dynamic bands, character bands and minimum / linear / mixed phase. See the TIT-Q repository.
+- **TIT Q**: 32 dynamic bands, spectral dynamics (SP), character bands and minimum / linear / mixed phase. See the TIT-Q repository.
 
 ## Install
 Download the latest build from *Actions* → artifact `TITSTRIPPER-all`, copy `TIT STRIPPER.vst3` to your VST3 folder and rescan in your DAW.

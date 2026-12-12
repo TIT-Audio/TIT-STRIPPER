@@ -1,16 +1,20 @@
 #pragma once
+#include <vector>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
 #include "Parameters.h"
 #include "TitSpectrum.h"
 #include "ClickConfig.h"
 #include "LinearPhaseEngine.h"
+#include "SpectralDyn.h"
 
-class TitQProcessor : public juce::AudioProcessor
+class TitQProcessor : public juce::AudioProcessor, private juce::AsyncUpdater
 {
 public:
+    bool spRunning() const noexcept { return spActiveFlag.load(); }
+    float spReductionDb (double f) const noexcept { return spActiveFlag.load() ? spEngine.publishedDb (f) : 0.f; }   // para dibujar el SP en vivo
     TitQProcessor();
-    ~TitQProcessor() override = default;
+    ~TitQProcessor() override { cancelPendingUpdate(); }
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -35,12 +39,32 @@ public:
     void setStateInformation (const void*, int) override;
 
     titq::BandSettings readBandSettings (int band) const;
+    titq::SpBand readSpBand (int band) const;     // ajustes SP de una banda (la interfaz los usa para dibujar la sombra)
+
+    // ---- ajustes globales (fichero TITSTRIPPER_EQ.settings, "clave = valor") ----
+    static juce::File settingsFile();
+    static juce::String settingStr (const juce::String& key, const juce::String& def);
+    static void setSettingStr (const juce::String& key, const juce::String& v);
+    static int  settingInt (const juce::String& key, int def) { return settingStr (key, juce::String (def)).getIntValue(); }
+    static void setSettingInt (const juce::String& key, int v) { setSettingStr (key, juce::String (v)); }
+
+    // ---- deshacer / rehacer: instantáneas de todos los parámetros (la interfaz llama a historyPoll unas veces por segundo) ----
+    void historyPoll();
+    bool historyUndo();
+    bool historyRedo();
+    bool canUndo() const;
+    bool canRedo() const { return histPos >= 0 && histPos + 1 < (int) hist.size(); }
+    // ---- A/B: dos ajustes completos para comparar (no se guardan en el proyecto) ----
+    int  abSlot() const { return abCur; }
+    void abSwitch();                  // guarda el ajuste actual en su ranura y carga el de la otra
+    void abCopyToOther();             // copia el ajuste actual a la otra ranura
 
     juce::AudioProcessorValueTreeState apvts;
     std::atomic<double> currentSampleRate { 44100.0 };
     // cuánto está actuando la dinámica en cada banda (0..1); la interfaz lo lee para mover la curva
     std::array<std::atomic<float>, titq::kNumBands> dynAmount {};
     // analizador FFT (entrada y salida) y estado de la entrada de sidechain externa
+    std::atomic<bool> analyzerOn { true };           // boton M: con el medidor apagado no se alimenta el analizador (ahorra CPU)
     titspec::StereoFeed analyzerPre, analyzerPost;   // el motor calibrado (igual que TIT METER) corre en la interfaz
     std::atomic<bool> extScActive { false };
 
@@ -56,7 +80,8 @@ private:
     {
         std::atomic<float> *used, *on, *type, *freq, *gain, *q, *slope, *boost, *atten, *solo,
                            *dyn, *dyndir, *range, *thr, *ratio, *attack, *release, *knee,
-                           *scsrc, *scfree, *scfreq, *scq, *chmode;
+                           *scsrc, *scfree, *scfreq, *scq, *chmode, *autorel, *autothr, *spautothr, *spautorel,
+                           *sp, *spthr, *spdepth, *spratio, *spknee, *spatt, *sprel, *spdens, *splo, *sphi, *spdir, *spsrc, *spscfree, *spscfreq, *spscq, *sptilt;
     };
 
     struct BandRuntime
@@ -66,8 +91,11 @@ private:
         double lastDyn = -1.0;
         titq::Biquad detector;
         double detF = -1.0, detQ = -1.0;
+        float g1 = 0.f, g2 = 0.f;   // release automatico (como TIT MB): primera y segunda etapa del seguidor
+        float slowAmt = 0.f;  // reduccion sostenida (suavizado lento): el release automatico se alarga cuando la reduccion dura
         float amount = 0.f; // 0..1 cuánto actúa la banda dinámica
         double ms = 0.0;    // energía media (RMS al cuadrado) del detector
+        double autoAvg = -200.0;   // nivel medio lento (dB) para el umbral automatico de Dynamic
         float fade = 0.f, fadeStart = 0.f, fadeEnd = 0.f;   // fundido de encendido/apagado de la banda (sin clics)
         double sFreq = -1.0, sSlope = 0.0;                  // frecuencia y pendiente suavizadas (filtros de corte)
         int sType = -1;
@@ -75,6 +103,16 @@ private:
         titq::BandSettings effNow;                          // ajustes con la dinámica aplicada (los usa la fase lineal)
         double scaleNow = 1.0;
     };
+
+    // dinamica espectral (SP): una sola pasada STFT para todas las bandas con SP; solo anade latencia mientras alguna banda la usa
+    void runSpectral (juce::AudioBuffer<float>& main, int numCh, int total, const juce::AudioBuffer<float>* ext);
+    void setBaseLatency (int samples);
+    void handleAsyncUpdate() override;
+    titq::SpectralEngine spEngine;
+    std::array<titq::SpBand, titq::SpectralEngine::kMaxBands> spBands;
+    bool spActive = false;
+    std::atomic<bool> spActiveFlag { false };
+    std::atomic<int> baseLatency { 0 };
 
     void setOversampling (int index, bool updateLatency = true);
     void updateBands (const float* intL, const float* intR, const float* extL, const float* extR, int n);
@@ -88,9 +126,38 @@ private:
     int currentOs = 0, osFactor = 1;
 
     titq::Biquad soloFilter;
-    double soloF = -1.0, soloQ = -1.0;
+    double soloF = -1.0, soloQ = -1.0; int soloKind = -1;
     juce::AudioBuffer<float> dryChunk;
     float lastOutGain = 1.f;
+
+    // historial y A/B
+    std::vector<std::vector<float>> hist;
+    int histPos = -1;
+    std::vector<float> histPending;
+    juce::uint32 histPendingTime = 0;
+    juce::String abXml[2];
+    int abCur = 0;
+    std::vector<float> snapshotValues() const;
+    void applyValues (const std::vector<float>& v);
+    static bool sameValues (const std::vector<float>& a, const std::vector<float>& b);
+    void commitPending();
+    void loadStateXml (const juce::String& xml);
+
+    // autogain: compara la energía de entrada y de salida (media de ~2 s) y compensa la diferencia que mete el ecualizador
+    std::atomic<float>* agParam = nullptr;
+    double agPre = 0.0, agPost = 0.0, preBlockMs = 0.0;
+    float agLast = 1.f;
+
+    // lookahead (la señal se retrasa; los detectores de la dinámica ven la entrada sin retrasar) y anchura estéreo global
+    static constexpr int kLaRing = 8192;
+    std::array<std::array<float, kLaRing>, 2> laRing {};
+    int laWrite = 0, laCur = 0;
+    std::atomic<int> laLatency { 0 };
+    std::atomic<float> *laParam = nullptr, *widthParam = nullptr;
+    float lastWidth = 1.f;
+    void lookaheadDelay (juce::AudioBuffer<float>& main, int numCh, int start, int n);
+    void applyWidth (juce::AudioBuffer<float>& main, int numCh, int total);
+    void applyAutoGain (juce::AudioBuffer<float>& main, int numCh, int total, float outGain);
 
     // fase lineal
     void enterLinear (int quality);

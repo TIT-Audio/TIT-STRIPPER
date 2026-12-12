@@ -90,7 +90,7 @@ struct ClickConfig
 
         const auto nb = v.getProperty ("newBand", juce::var());
         c.newBandType     = pickEnum (nb.getProperty ("type", juce::var()), typeNames(), c.newBandType);
-        c.newBandSlope    = num (nb.getProperty ("slope", juce::var()), 0.0, 96.0, c.newBandSlope);
+        c.newBandSlope    = num (nb.getProperty ("slope", juce::var()), 0.0, 120.0, c.newBandSlope);
         c.newBandQ        = num (nb.getProperty ("q", juce::var()), 0.025, 40.0, c.newBandQ);
         c.gainFromClick   = flag (nb.getProperty ("gainFromClick", juce::var()), c.gainFromClick);
 
@@ -102,7 +102,7 @@ struct ClickConfig
             d.action = pickEnum (z.getProperty ("action", juce::var()), zoneActions(), d.action);
             d.minHz  = num (z.getProperty ("minHz", juce::var()), 10.0, 21000.0, d.minHz);
             d.maxHz  = num (z.getProperty ("maxHz", juce::var()), 10.0, 21000.0, d.maxHz);
-            d.slope  = num (z.getProperty ("slope", juce::var()), 0.0, 96.0, d.slope);
+            d.slope  = num (z.getProperty ("slope", juce::var()), 0.0, 120.0, d.slope);
             d.minDb  = num (z.getProperty ("minDb", juce::var()), -60.0, 60.0, d.minDb);
             d.maxDb  = num (z.getProperty ("maxDb", juce::var()), -60.0, 60.0, d.maxDb);
             d.clicks = (int) num (z.getProperty ("clicks", juce::var()), 1.0, 2.0, (double) d.clicks);

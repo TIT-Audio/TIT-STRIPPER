@@ -54,6 +54,11 @@ target_compile_definitions(TITSTRIPPER PUBLIC
     JUCE_VST3_CAN_REPLACE_VST2=0
     JUCE_DISPLAY_SPLASH_SCREEN=0)
 
+# MSVC: el editor del EQ es un archivo grande; /bigobj evita C1128 y /utf-8 los acentos.
+if(MSVC)
+    target_compile_options(TITSTRIPPER PRIVATE /bigobj /utf-8)
+endif()
+
 target_link_libraries(TITSTRIPPER
     PRIVATE
         TITSTRIPPERAssets

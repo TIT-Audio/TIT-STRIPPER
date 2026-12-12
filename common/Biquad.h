@@ -197,6 +197,18 @@ struct Biquad
         return norm (al, 0, -al, 1 + al, -2 * cs, 1 - al);
     }
 
+    static Coeffs notch (double fs, double f, double q) noexcept
+    {
+        const double w = 2.0 * kPi * f / fs, cs = std::cos (w), al = std::sin (w) / (2.0 * q);
+        return norm (1, -2 * cs, 1, 1 + al, -2 * cs, 1 - al);
+    }
+
+    static Coeffs allpass (double fs, double f, double q) noexcept
+    {
+        const double w = 2.0 * kPi * f / fs, cs = std::cos (w), al = std::sin (w) / (2.0 * q);
+        return norm (1 - al, -2 * cs, 1 + al, 1 + al, -2 * cs, 1 - al);
+    }
+
     // Sección de 2º orden de un filtro de corte (pasa-altos o pasa-bajos) a partir del prototipo pasa-bajos normalizado (fc = 1).
     // C = 1/tan(pi*fc/fs): pre-warp global, así todas las secciones comparten la misma frecuencia de corte (bilinear exacta).
     static Coeffs cutSection (double C, double w0, double q, bool highpass) noexcept
