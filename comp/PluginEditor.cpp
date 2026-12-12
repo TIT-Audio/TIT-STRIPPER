@@ -699,22 +699,6 @@ void TitCompEditor::paintKnee (juce::Graphics& g)
         if (i == 0 || i == 3) g.drawEllipse (hp[(size_t) i].x - r, hp[(size_t) i].y - r, 2 * r, 2 * r, 1.5f);
         else                  g.drawRect (hp[(size_t) i].x - r, hp[(size_t) i].y - r, 2 * r, 2 * r, 1.5f);
     }
-    // lectura (en AP TIT no se muestra: ni el texto ni el aviso de solo lectura)
-    if (st.mode != AP)
-    {
-        juce::String t = tr ("Umbral ", "Threshold ") + juce::String (thr, 1) + " dB";
-        if (st.mode != SL && st.mode != MU && st.mode != DXX) t += "   Ratio " + juce::String (st.ratio, 1) + ":1";
-        if (st.mode == DIG && st.knee >= 30.95) t += "   Knee inf"; else if (st.mode != DXX && st.mode != SL && st.mode != AP) t += "   Knee " + juce::String (st.knee, 1) + " dB";
-        g.setFont (juce::Font (juce::FontOptions (11.f * s, juce::Font::bold)));
-        g.setColour (juce::Colours::black.withAlpha (0.85f)); g.drawText (t, (int) (plot.getX() + 7.f * s), (int) (plot.getY() + 3.f * s) + 1, (int) (plot.getWidth() * 0.9f), (int) (14.f * s), juce::Justification::centredLeft);
-        g.setColour (juce::Colour (0xfffff0f8));              g.drawText (t, (int) (plot.getX() + 6.f * s), (int) (plot.getY() + 3.f * s), (int) (plot.getWidth() * 0.9f), (int) (14.f * s), juce::Justification::centredLeft);
-        if (! kneeEditable (st.mode))
-        {
-            g.setFont (juce::Font (juce::FontOptions (10.f * s)));
-            g.setColour (juce::Colours::white.withAlpha (0.6f));
-            g.drawText (tr ("solo lectura en este modo", "read-only in this mode"), (int) (plot.getX()), (int) (plot.getBottom() - 15.f * s), (int) (plot.getWidth() - 6.f * s), (int) (13.f * s), juce::Justification::centredRight);
-        }
-    }
 }
 
 // ---------- historial, deshacer/rehacer y A/B ----------
