@@ -25,7 +25,7 @@ Factory start: Gate and Comp off, EQ on (no bands, transparent), order Gate > Co
 
 ## Modules
 - **Gate/Expander**: threshold, range (up to 90 dB), ratio (1:1 to infinity = hard gate), attack, hold, release, hysteresis, lookahead (up to 10 ms), high-pass and low-pass detection filters with slopes from 6 to 96 dB/oct, 3-band graphic EQ with spectrum analyser, stereo link, internal/external sidechain and **SC Listen**. Curve display with the working point and a reduction meter.
-- **TIT COMP**: modes Clean, VCA, FET, FET B, TUBE, FAIR, MU, DXX, DIGITAL, UPWARD, SL and AP, each with its own measured saturation and colour (no switch), plus Autogain, Auto Threshold, A/B, undo/redo and an editable knee graph. See the TIT-COMP repository.
+- **TIT COMP**: modes Clean, VCA, FET, FET B, TUBE, FAIR, MU, DXX, DIGITAL, UPWARD, SL and AP, each with its own measured saturation and colour (no switch), plus Autogain, Auto Threshold, A/B, undo/redo, a sidechain EQ with RTA or FFT meter and an editable knee graph (no text on it). FAIR starts with Input Gain at 0 and Time Constant 1. See the TIT-COMP repository.
 - **TIT Q**: 32 dynamic bands, spectral dynamics (SP), character bands and minimum / linear / mixed phase. See the TIT-Q repository.
 
 ## Install
@@ -43,4 +43,4 @@ All trademarks belong to their owners; TIT STRIPPER is not affiliated with or en
 ---
 
 ## Resumen en español
-TIT STRIPPER es un channel strip gratuito (VST3 y AU) con Gate/Expander, TIT COMP y TIT Q en un solo plugin, con el orden de los módulos configurable y presets de todo el conjunto. El menú `...` permite elegir el orden con el que arrancan las instancias nuevas (se guarda en `config.txt`). Licencia AGPLv3.
+TIT STRIPPER es un channel strip gratuito (VST3 y AU) con Gate/Expander, TIT COMP (doce modos) y TIT Q (32 bandas) en un solo plugin, con el orden de los módulos configurable y presets de todo el conjunto. El menú `...` permite elegir el orden con el que arrancan las instancias nuevas (se guarda en `config.txt`). Licencia AGPLv3.
