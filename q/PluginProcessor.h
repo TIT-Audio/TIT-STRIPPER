@@ -153,7 +153,7 @@ private:
     // lookahead (la señal se retrasa; los detectores de la dinámica ven la entrada sin retrasar) y anchura estéreo global
     static constexpr int kLaRing = 8192;
     std::array<std::array<float, kLaRing>, 2> laRing {};
-    int laWrite = 0, laCur = 0;
+    int laWrite = 0, laCur = 0; double laCurF = 0.0;   // laCurF: retardo realmente aplicado; se desliza hacia laCur (sin saltos = sin clics)
     int laQuiet = 0; bool laReportPending = false;   // aviso de latencia al host con debounce
     std::atomic<int> laLatency { 0 };
     std::atomic<float> *laParam = nullptr, *widthParam = nullptr;
