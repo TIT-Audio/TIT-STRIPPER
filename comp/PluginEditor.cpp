@@ -125,7 +125,7 @@ TitCompEditor::TitCompEditor (TitCompProcessor& p) : AudioProcessorEditor (&p), 
         dbBox.getProperties().set ("noArrow", true);
         for (int v = 3; v <= 12; ++v) dbBox.addItem (juce::String (v), v - 2);
     }
-    for (auto* c : { &osBox, &modeBox, &scSrcBox, &dbBox, &typeBox, &presetBox }) addAndMakeVisible (*c);
+    for (auto* c : { &osBox, &modeBox, &scSrcBox, &typeBox, &presetBox }) addAndMakeVisible (*c);   // dbBox ya no se ve: el rango de la grafica se elige en el menu de ajustes
     addAndMakeVisible (savePresetBtn);
     presetBox.setTextWhenNothingSelected ("Presets");
     presetBox.onChange = [this]
@@ -216,7 +216,7 @@ TitCompEditor::TitCompEditor (TitCompProcessor& p) : AudioProcessorEditor (&p), 
         specFft = ! (f.existsAsFile() && f.loadFileAsString().trim() == "bars");
         specModeBtn.setButtonText (specFft ? "FFT" : "RTA"); specModeBtn.setTooltip (tr ("Analizador: FFT (curva) o RTA (barritas)", "Analyzer: FFT (curve) or RTA (bars)"));
         specModeBtn.onClick = [this, f] { specFft = ! specFft; specModeBtn.setButtonText (specFft ? "FFT" : "RTA"); f.getParentDirectory().createDirectory(); f.replaceWithText (specFft ? "fft" : "bars"); repaint(); };
-        addAndMakeVisible (specModeBtn);
+        // el boton FFT/RTA ya no se ve: se elige en el menu de ajustes
     }
     startTimerHz (60);
 }
@@ -1146,6 +1146,11 @@ void TitCompEditor::showPresetMenu()
     m.addItem (5, tr ("Abrir el archivo de ajustes (config.txt)", "Open the settings file (config.txt)"));
     m.addItem (8, tr ("Guardar los ajustes actuales como preset por defecto", "Save the current settings as the default preset"));
     m.addItem (9, tr ("Borrar el preset por defecto", "Delete the default preset"), defaultPresetFile().existsAsFile());
+    m.addSeparator();
+    {   juce::PopupMenu an; an.addItem (30, "FFT (curva)", true, specFft); an.addItem (31, "RTA (barritas)", true, ! specFft);
+        m.addSubMenu (tr ("Analizador (se recuerda al abrir)", "Analyzer (remembered on open)"), an); }
+    {   juce::PopupMenu rg; for (int v = 3; v <= 12; ++v) rg.addItem (100 + v, juce::String (v) + " dB", true, dbBox.getSelectedId() == v - 2);
+        m.addSubMenu (tr ("Rango de la grafica del EQ", "EQ graph range"), rg); }
     m.addSeparator(); { juce::PopupMenu lg; lg.addItem (6, juce::String::fromUTF8 ("Espa\xC3\xB1ol"), true, ! titlang::isEn()); lg.addItem (7, "English", true, titlang::isEn()); m.addSubMenu (tr ("Idioma", "Language"), lg); }
     juce::Component::SafePointer<TitCompEditor> safe (this);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (presetMenuBtn), [safe] (int r)
@@ -1153,6 +1158,13 @@ void TitCompEditor::showPresetMenu()
         if (safe == nullptr || r == 0) return;
         if (r == 3) { presetDir().createDirectory(); presetDir().revealToUser(); return; }
         if (r == 6 || r == 7) { titlang::setEn (r == 7); if (safe != nullptr) safe->repaint(); return; }
+        if (r == 30 || r == 31)
+        {
+            safe->specFft = (r == 30); safe->specModeBtn.setButtonText (safe->specFft ? "FFT" : "RTA");
+            const auto f = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("TIT Audio").getChildFile ("TITCOMP_analyzer.txt");
+            f.getParentDirectory().createDirectory(); f.replaceWithText (safe->specFft ? "fft" : "bars"); safe->repaint(); return;
+        }
+        if (r >= 103 && r <= 112) { safe->dbBox.setSelectedId ((r - 100) - 2, juce::sendNotificationSync); safe->repaint(); return; }
         if (r == 4) { saveAutogainDefault (! autogainDefault()); return; }
         if (r == 5) { if (! configFile().existsAsFile()) saveAutogainDefault (autogainDefault()); configFile().revealToUser(); return; }
         if (r == 8) { if (auto xml = safe->proc.currentStateXml()) { defaultPresetFile().getParentDirectory().createDirectory(); xml->writeTo (defaultPresetFile()); } return; }
@@ -1211,8 +1223,6 @@ void TitCompEditor::resized()
     eqMixKnob.setBounds (S (1042), S (3), S (44),  S (44));   // Mix general: esquina superior derecha
     {
         const auto d = displayArea();
-        specModeBtn.setBounds ((int) d.getX() + S (40), (int) d.getY() + S (6), S (34), S (16));
-        dbBox.setBounds ((int) d.getRight() - S (34), (int) d.getY() + S (6), S (28), S (14));
         scWarn.setBounds ((int) d.getX() + S (82), (int) d.getY() + S (6), S (250), S (18));
     }
 
