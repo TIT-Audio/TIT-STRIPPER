@@ -61,7 +61,7 @@ private:
     };
 
     void setOversampling (int index);
-    void updateLatency();
+    void updateLatency (int blockSamples = 0);
     void updateBands (double osFs);
     void processCore (juce::dsp::AudioBlock<float>& m, juce::dsp::AudioBlock<float>& sc,
                       const titc::Settings& s, bool listen, float mix, double lookMs);
@@ -72,7 +72,7 @@ private:
     int dryPos = 0; float lastGmix = 1.f;
     std::vector<float> lsnBuf;   // senal de la pagina del EQ que se escucha (L, R, M o S)
     std::array<std::unique_ptr<juce::dsp::Oversampling<float>>, 3> osMain, osSc;
-    int currentOs = 0, osFactor = 1, lastLatency = -1;
+    int currentOs = 0, osFactor = 1, lastLatency = -1, pendLat = -1, pendSamples = 0;
     double osLatency = 0.0;
 
     std::array<std::vector<float>, 2> delayBuf;

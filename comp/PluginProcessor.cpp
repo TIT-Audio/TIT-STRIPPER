@@ -113,12 +113,18 @@ void TitCompProcessor::setOversampling (int idx)
     updateLatency();
 }
 
-void TitCompProcessor::updateLatency()
+void TitCompProcessor::updateLatency (int blockSamples)
 {
     const int md = (int) std::lround (P (apvts, "mode"));
     const int look = (md == Clean || md == DIG || md == UP) ? juce::roundToInt (P (apvts, "look") * 0.001 * currentSampleRate.load()) : 0;
     const int total = juce::roundToInt (osLatency) + look;
-    if (total != lastLatency) { lastLatency = total; setLatencySamples (total); }
+    // Avisar al DAW en cada paso del Lookahead hace que reinicie el audio (la musica se congela mientras se mueve el mando):
+    // solo se avisa cuando el valor lleva ~0.4 s sin cambiar. Al preparar (blockSamples = 0) se avisa al momento.
+    if (blockSamples <= 0 || lastLatency < 0) { if (total != lastLatency) { lastLatency = total; setLatencySamples (total); } pendLat = total; pendSamples = 0; return; }
+    if (total == lastLatency) { pendLat = total; pendSamples = 0; return; }
+    if (total != pendLat) { pendLat = total; pendSamples = 0; }
+    pendSamples += blockSamples;
+    if (pendSamples >= (int) (0.4 * currentSampleRate.load())) { lastLatency = total; setLatencySamples (total); pendSamples = 0; }
 }
 
 void TitCompProcessor::updateBands (double osFs)
@@ -315,7 +321,7 @@ void TitCompProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
     const int osIdx = juce::jlimit (0, 3, (int) std::lround (P (apvts, "os")));
     if (osIdx != currentOs) setOversampling (osIdx);
-    updateLatency();
+    updateLatency (total);
 
     auto* scBus = getBus (true, 1);
     const bool extAvailable = scBus != nullptr && scBus->isEnabled();
