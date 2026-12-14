@@ -336,6 +336,8 @@ void TitCompProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         inDb.store (juce::Decibels::gainToDecibels (pk, -120.f), std::memory_order_relaxed);
     }
     analyzerPre.push (main.getReadPointer (0), numCh > 1 ? main.getReadPointer (1) : main.getReadPointer (0), total);
+    if (extAvailable && specScOn.load (std::memory_order_relaxed) && ext.getNumChannels() > 0)
+        analyzerSc.push (ext.getReadPointer (0), ext.getNumChannels() > 1 ? ext.getReadPointer (1) : ext.getReadPointer (0), total);
 
     // Mix general: guardo la entrada para mezclarla al final con la salida (la entrada se retrasa lo mismo que la latencia del plugin)
     const int dryCh = std::min (numCh, 2);

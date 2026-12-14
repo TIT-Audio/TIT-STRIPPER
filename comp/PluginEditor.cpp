@@ -217,6 +217,10 @@ TitCompEditor::TitCompEditor (TitCompProcessor& p) : AudioProcessorEditor (&p), 
         specModeBtn.setButtonText (specFft ? "FFT" : "RTA"); specModeBtn.setTooltip (tr ("Analizador: FFT (curva) o RTA (barritas)", "Analyzer: FFT (curve) or RTA (bars)"));
         specModeBtn.onClick = [this, f] { specFft = ! specFft; specModeBtn.setButtonText (specFft ? "FFT" : "RTA"); f.getParentDirectory().createDirectory(); f.replaceWithText (specFft ? "fft" : "bars"); repaint(); };
         // el boton FFT/RTA ya no se ve: se elige en el menu de ajustes
+        const auto vf = f.getSiblingFile ("TITCOMP_analyzer_view.txt");   // que se ve en el analizador: "pre=0/1" (antes de la compresion) y "sc=0/1" (sidechain externo)
+        const auto vt = vf.existsAsFile() ? vf.loadFileAsString() : juce::String();
+        proc.specViewMode.store (vt.contains ("pre=1") ? 0 : 1);
+        proc.specScOn.store (vt.contains ("sc=1"));
     }
     startTimerHz (60);
 }
@@ -574,9 +578,10 @@ void TitCompEditor::timerCallback()
     if ((++tick & 1) == 0)
     {
         const double sr = proc.currentSampleRate.load();
-        if (sr != specFs) { specFs = sr; specPre.prepare (sr); specPost.prepare (sr); }
+        if (sr != specFs) { specFs = sr; specPre.prepare (sr); specPost.prepare (sr); specSc.prepare (sr); }
         specPre.feed (proc.analyzerPre);  specPre.update (17.f / 30.f);     // misma caida que TIT METER con Release 1000 ms (17 dB/s)
         specPost.feed (proc.analyzerPost); specPost.update (17.f / 30.f);
+        if (proc.specScOn.load() && proc.extScActive.load()) { specSc.feed (proc.analyzerSc); specSc.update (17.f / 30.f); }
     }
 
     const float gr = proc.grDb.load();
@@ -975,10 +980,19 @@ void TitCompEditor::paint (juce::Graphics& g)
         juce::Graphics::ScopedSaveState save (g);
         g.reduceClipRegion (disp.toNearestInt());
         juce::Path linePre, fillPre, linePost, fillPost;
-        buildSpectrumPaths (specPre, linePre, fillPre);
         buildSpectrumPaths (specPost, linePost, fillPost);
-        g.setColour (juce::Colours::white.withAlpha (0.06f)); g.fillPath (fillPre);
-        g.setColour (juce::Colours::white.withAlpha (0.22f)); g.strokePath (linePre, juce::PathStrokeType (1.f * s));
+        if (proc.specViewMode.load() == 0)   // antes de la compresion (transparente): solo si se pide en ajustes
+        {
+            buildSpectrumPaths (specPre, linePre, fillPre);
+            g.setColour (juce::Colours::white.withAlpha (0.06f)); g.fillPath (fillPre);
+            g.setColour (juce::Colours::white.withAlpha (0.22f)); g.strokePath (linePre, juce::PathStrokeType (1.f * s));
+        }
+        if (proc.specScOn.load() && proc.extScActive.load())   // sidechain externo (azul), para ver colisiones
+        {
+            juce::Path lineSc, fillSc; buildSpectrumPaths (specSc, lineSc, fillSc);
+            g.setColour (juce::Colour (0xff4fc3ff).withAlpha (0.10f)); g.fillPath (fillSc);
+            g.setColour (juce::Colour (0xff4fc3ff).withAlpha (0.8f)); g.strokePath (lineSc, juce::PathStrokeType (1.2f * s));
+        }
         g.setColour (kPink.withAlpha (0.16f)); g.fillPath (fillPost);
         g.setColour (kPink2.withAlpha (0.55f)); g.strokePath (linePost, juce::PathStrokeType (1.2f * s));
     }
@@ -993,16 +1007,24 @@ void TitCompEditor::paint (juce::Graphics& g)
         g.setColour (juce::Colours::white.withAlpha (strong ? 0.14f : 0.06f));
         g.drawVerticalLine ((int) freqToX (f), disp.getY(), disp.getBottom());
     }
-    const float dbLines[] = { -range, -range * 0.5f, range * 0.5f, range };
-    g.setColour (juce::Colours::white.withAlpha (0.10f));
-    for (float db : dbLines) g.drawHorizontalLine ((int) dbToY (db), disp.getX(), disp.getRight());
+    // escala vertical = la del espectro (dBFS, -50 ... 0, igual que TIT METER); la curva del EQ se lee en los globitos de cada nodo
+    for (int db = -50; db <= 0; db += 5)
+    {
+        const float y = disp.getBottom() - disp.getHeight() * (float) (db + 50) / 50.f;
+        g.setColour (juce::Colour (0x33ffffff)); g.drawHorizontalLine ((int) y, disp.getX(), disp.getRight());
+    }
     g.setColour (juce::Colours::white.withAlpha (0.28f));
-    g.drawHorizontalLine ((int) dbToY (0.f), disp.getX(), disp.getRight());
+    g.drawHorizontalLine ((int) dbToY (0.f), disp.getX(), disp.getRight());   // 0 dB de la curva del EQ (plana)
 
+    g.setFont (11.f * s);
+    g.setColour (juce::Colours::white.withAlpha (0.8f));
+    for (int db = -50; db <= 0; db += 5)
+    {
+        const float y = disp.getBottom() - disp.getHeight() * (float) (db + 50) / 50.f;
+        g.drawText (juce::String (db), (int) disp.getX() + 2, juce::jlimit ((int) disp.getY() + 1, (int) (disp.getBottom() - 30.f * s), (int) y - 7), 30, 14, juce::Justification::left);
+    }
     g.setFont (10.f * s);
     g.setColour (juce::Colours::white.withAlpha (0.6f));
-    for (float db : { -range, -range * 0.5f, 0.f, range * 0.5f, range })
-        g.drawText (fmtDb (db), (int) disp.getX() + 4, juce::jlimit ((int) disp.getY() + 1, (int) (disp.getBottom() - 30.f * s), (int) dbToY (db) - 13), 40, 12, juce::Justification::left);
     for (int i = 0; i < nLabels; ++i)
     {
         const float f = labels[i];
@@ -1147,6 +1169,8 @@ void TitCompEditor::showPresetMenu()
     m.addItem (8, tr ("Guardar los ajustes actuales como preset por defecto", "Save the current settings as the default preset"));
     m.addItem (9, tr ("Borrar el preset por defecto", "Delete the default preset"), defaultPresetFile().existsAsFile());
     m.addSeparator();
+    m.addItem (32, tr ("Analizador: ver tambien la senal de antes de comprimir", "Analyzer: also show the signal before compression"), true, proc.specViewMode.load() == 0);
+    m.addItem (33, tr ("Analizador: ver el sidechain externo", "Analyzer: show the external sidechain"), true, proc.specScOn.load());
     {   juce::PopupMenu an; an.addItem (30, "FFT (curva)", true, specFft); an.addItem (31, "RTA (barritas)", true, ! specFft);
         m.addSubMenu (tr ("Analizador (se recuerda al abrir)", "Analyzer (remembered on open)"), an); }
     {   juce::PopupMenu rg; for (int v = 3; v <= 12; ++v) rg.addItem (100 + v, juce::String (v) + " dB", true, dbBox.getSelectedId() == v - 2);
@@ -1158,6 +1182,15 @@ void TitCompEditor::showPresetMenu()
         if (safe == nullptr || r == 0) return;
         if (r == 3) { presetDir().createDirectory(); presetDir().revealToUser(); return; }
         if (r == 6 || r == 7) { titlang::setEn (r == 7); if (safe != nullptr) safe->repaint(); return; }
+        if (r == 32 || r == 33)
+        {
+            if (r == 32) safe->proc.specViewMode.store (safe->proc.specViewMode.load() == 0 ? 1 : 0);
+            else         safe->proc.specScOn.store (! safe->proc.specScOn.load());
+            const auto vf = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("TIT Audio").getChildFile ("TITCOMP_analyzer_view.txt");
+            vf.getParentDirectory().createDirectory();
+            vf.replaceWithText (juce::String (safe->proc.specViewMode.load() == 0 ? "pre=1" : "pre=0") + "\n" + (safe->proc.specScOn.load() ? "sc=1" : "sc=0") + "\n");
+            safe->repaint(); return;
+        }
         if (r == 30 || r == 31)
         {
             safe->specFft = (r == 30); safe->specModeBtn.setButtonText (safe->specFft ? "FFT" : "RTA");

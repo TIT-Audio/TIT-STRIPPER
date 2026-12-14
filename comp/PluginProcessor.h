@@ -47,6 +47,9 @@ public:
     std::atomic<bool> grIsBoost { false };        // modo UPWARD: grDb es un aumento de ganancia
     std::atomic<float> autoThrBase { 0.f };       // Auto Threshold: nivel medio de entrada (dB) que se suma al Threshold (0 con el interruptor apagado)
     std::atomic<float> autogainDb { 0.f };        // Autogain: correccion aplicada ahora (dB)
+    std::atomic<int>  specViewMode { 1 };   // analizador: 0 = antes y despues (transparente), 1 = solo despues (por defecto)
+    std::atomic<bool> specScOn { false };   // analizador: ver tambien la senal del sidechain externo
+    titspec::StereoFeed analyzerSc;
     titspec::StereoFeed analyzerPre, analyzerPost;   // el motor calibrado (igual que TIT METER) corre en la interfaz
 
 private:

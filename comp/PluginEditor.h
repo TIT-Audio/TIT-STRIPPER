@@ -148,7 +148,7 @@ private:
     std::vector<juce::String> history; int histPos = 0; juce::String pendingSnap;
     juce::String abState[2]; int abCur = 0;
 
-    titspec::StereoSpectrum specPre, specPost; double specFs = 0;
+    titspec::StereoSpectrum specPre, specPost, specSc; double specFs = 0;
     bool specFft = true;                         // FFT (curva) o barritas (RTA), como en TIT METER; se recuerda entre sesiones
     juce::TextButton specModeBtn { "FFT" };
     int tick = 0;
