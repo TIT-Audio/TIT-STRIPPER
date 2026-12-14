@@ -187,12 +187,14 @@ void TitCompProcessor::processCore (juce::dsp::AudioBlock<float>& m, juce::dsp::
 
     double lev[2] = { -200.0, -200.0 };
     double grLast = 0.0, grBoost = 0.0;
+    double blockPk = 0.0;
 
     for (int i = 0; i < n; ++i)
     {
         for (int ch = 0; ch < numCh; ++ch)
         {
             const double x = (double) sc.getSample (ch, i);
+            blockPk = std::max (blockPk, std::abs (x));
             const double p = s.mode == VARI ? peakEst[(size_t) ch].power (x) : x * x;
             det[(size_t) ch] = (p > det[(size_t) ch]) ? aDA * det[(size_t) ch] + (1.0 - aDA) * p
                                                       : aDR * det[(size_t) ch] + (1.0 - aDR) * p;
@@ -246,7 +248,15 @@ void TitCompProcessor::processCore (juce::dsp::AudioBlock<float>& m, juce::dsp::
         if (++delayPos >= dlen) delayPos = 0;
     }
     grIsBoost.store (s.mode == UP, std::memory_order_relaxed);
-    grDb.store ((float) (s.mode == UP ? grBoost : grLast), std::memory_order_relaxed);
+    double grOut = s.mode == UP ? grBoost : grLast;
+    if (s.mode == FET || s.mode == FETB)
+    {   // solo el medidor: con la entrada en silencio el FET real recoge la aguja rapido (no queda la cola lenta de la reduccion); el audio no cambia
+        if (blockPk < 1.0e-4) grDispFet = std::min (grLast, grDispFet * std::exp (-(double) n / (0.04 * osFs)));
+        else grDispFet = grLast;
+        grOut = grDispFet;
+    }
+    else grDispFet = grLast;
+    grDb.store ((float) grOut, std::memory_order_relaxed);
 }
 
 void TitCompProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)

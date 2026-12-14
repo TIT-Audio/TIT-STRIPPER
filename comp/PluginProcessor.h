@@ -40,6 +40,7 @@ public:
 
     juce::AudioProcessorValueTreeState apvts;
     std::atomic<double> currentSampleRate { 44100.0 };
+    double grDispFet = 0.0;                        // medidor de reduccion del FET (cae rapido con la entrada en silencio)
     std::atomic<float> grDb { 0.f };              // reducción de ganancia actual (dB, >= 0)
     std::atomic<float> inDb { -120.f }, outDb { -120.f };   // picos de entrada y salida (dBFS)
     std::atomic<bool> extScActive { false };
