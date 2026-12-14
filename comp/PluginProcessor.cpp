@@ -23,15 +23,15 @@ static float P (const juce::AudioProcessorValueTreeState& a, const char* id)
     return a.getRawParameterValue (id)->load();
 }
 
-titq::BandSettings TitCompProcessor::readBandSettings (int b) const
+titq::BandSettings TitCompProcessor::readBandSettings (int b, int page) const
 {
     titq::BandSettings s;
-    s.on = apvts.getRawParameterValue (pid (b, "used"))->load() > 0.5f && apvts.getRawParameterValue (pid (b, "on"))->load() > 0.5f;
-    s.type = juce::jlimit (0, (int) typeNames().size() - 1, (int) std::lround (apvts.getRawParameterValue (pid (b, "type"))->load()));
-    s.freq = apvts.getRawParameterValue (pid (b, "freq"))->load();
-    s.gain = apvts.getRawParameterValue (pid (b, "gain"))->load();
-    s.q    = apvts.getRawParameterValue (pid (b, "q"))->load();
-    s.slope = apvts.getRawParameterValue (pid (b, "slope"))->load();
+    s.on = apvts.getRawParameterValue (pidp (page, b, "used"))->load() > 0.5f && apvts.getRawParameterValue (pidp (page, b, "on"))->load() > 0.5f;
+    s.type = juce::jlimit (0, (int) typeNames().size() - 1, (int) std::lround (apvts.getRawParameterValue (pidp (page, b, "type"))->load()));
+    s.freq = apvts.getRawParameterValue (pidp (page, b, "freq"))->load();
+    s.gain = apvts.getRawParameterValue (pidp (page, b, "gain"))->load();
+    s.q    = apvts.getRawParameterValue (pidp (page, b, "q"))->load();
+    s.slope = apvts.getRawParameterValue (pidp (page, b, "slope"))->load();
     return s;
 }
 
@@ -86,9 +86,11 @@ void TitCompProcessor::prepareToPlay (double sampleRate, int)
     det = { 0.0, 0.0 }; slRip = { 0.0, 0.0 }; opRip = { 0.0, 0.0 }; opRip2 = { 0.0, 0.0 }; opRipS = { 0.0, 0.0 }; xLp = { 0.0, 0.0 };
     for (auto& pe : peakEst) pe.reset();
     scBuf.setSize (2, kChunk);
+    for (auto& v : eqDry) v.assign (4096, 0.f);
+    lsnBuf.assign (4096, 0.f);
     lastOutGain = juce::Decibels::decibelsToGain (P (apvts, "out"));
     lastAutoGain = 1.f; agIn = agOut = agDb = 0.0;
-    for (auto& b : bands) { b.eq.reset(); b.wasOn = false; b.lastFs = 0.0; }
+    for (auto& pg : bands) for (auto& b : pg) { b.eq.reset(); b.wasOn = false; b.lastFs = 0.0; }
     lastLatency = -1;
     setOversampling ((int) std::lround (P (apvts, "os")));
 }
@@ -105,7 +107,7 @@ void TitCompProcessor::setOversampling (int idx)
         osSc[(size_t) idx - 1]->reset();
         osLatency = (double) osMain[(size_t) idx - 1]->getLatencyInSamples();
     }
-    for (auto& b : bands) { b.eq.reset(); b.lastFs = 0.0; }
+    for (auto& pg : bands) for (auto& b : pg) { b.eq.reset(); b.lastFs = 0.0; }
     for (auto& d : bal) d.reset();
     updateLatency();
 }
@@ -120,21 +122,22 @@ void TitCompProcessor::updateLatency()
 
 void TitCompProcessor::updateBands (double osFs)
 {
-    for (int b = 0; b < kNumBands; ++b)
-    {
-        auto& rt = bands[(size_t) b];
-        const titq::BandSettings s = readBandSettings (b);
-        if (! s.on) { if (rt.wasOn) rt.eq.reset(); rt.wasOn = false; rt.active = false; continue; }
-        if (! rt.wasOn) { rt.eq.reset(); rt.lastFs = 0.0; }
-        rt.wasOn = true;
-        if (rt.lastFs != osFs || s != rt.last)
+    for (int pg = 0; pg < kNumPages; ++pg)
+        for (int b = 0; b < kNumBands; ++b)
         {
-            rt.eq.design (s, osFs, 1.0);
-            rt.last = s;
-            rt.lastFs = osFs;
+            auto& rt = bands[(size_t) pg][(size_t) b];
+            const titq::BandSettings s = readBandSettings (b, pg);
+            if (! s.on) { if (rt.wasOn) rt.eq.reset(); rt.wasOn = false; rt.active = false; continue; }
+            if (! rt.wasOn) { rt.eq.reset(); rt.lastFs = 0.0; }
+            rt.wasOn = true;
+            if (rt.lastFs != osFs || s != rt.last)
+            {
+                rt.eq.design (s, osFs, 1.0);
+                rt.last = s;
+                rt.lastFs = osFs;
+            }
+            rt.active = true;
         }
-        rt.active = true;
-    }
 }
 
 void TitCompProcessor::processCore (juce::dsp::AudioBlock<float>& m, juce::dsp::AudioBlock<float>& sc,
@@ -144,11 +147,51 @@ void TitCompProcessor::processCore (juce::dsp::AudioBlock<float>& m, juce::dsp::
     const int numCh = (int) m.getNumChannels();
     const double osFs = currentSampleRate.load() * osFactor;
 
-    // EQ del sidechain (solo afecta a la detección)
-    for (auto& rt : bands)
-        if (rt.active)
-            for (int ch = 0; ch < numCh; ++ch)
-                rt.eq.process (sc.getChannelPointer ((size_t) ch), n, ch);
+    // EQ del sidechain (solo afecta a la detección): ST (L y R juntos) -> L / R por separado -> M / S; EQ Mix mezcla con la señal sin EQ
+    bool pageLsn = false;
+    {
+        auto pageActive = [this] (int pg) { for (auto& rt : bands[(size_t) pg]) if (rt.active) return true; return false; };
+        const bool aSt = pageActive (0), aL = pageActive (1), aR = pageActive (2), aM = pageActive (3), aS = pageActive (4);
+        int lsn = P (apvts, "lsn_l") > 0.5f ? 1 : P (apvts, "lsn_r") > 0.5f ? 2 : P (apvts, "lsn_m") > 0.5f ? 3 : P (apvts, "lsn_s") > 0.5f ? 4 : 0;
+        if (lsn == 2 && numCh < 2) lsn = 0;
+        if ((lsn == 3 || lsn == 4) && numCh < 2 && lsn == 4) lsn = 0;
+        if (n > (int) lsnBuf.size()) lsn = 0;
+        if (aSt || aL || aR || aM || aS || lsn != 0)
+        {
+            const float eqMix = juce::jlimit (0.f, 1.f, P (apvts, "eqmix") * 0.01f);
+            const bool canDry = n <= (int) eqDry[0].size();
+            const bool needDry = eqMix < 0.9999f && canDry;
+            if (needDry) for (int ch = 0; ch < numCh && ch < 2; ++ch) std::copy_n (sc.getChannelPointer ((size_t) ch), n, eqDry[(size_t) ch].data());
+            auto run = [&] (int pg, int ch) { for (auto& rt : bands[(size_t) pg]) if (rt.active) rt.eq.process (sc.getChannelPointer ((size_t) ch), n, ch); };
+            if (aSt) for (int ch = 0; ch < numCh; ++ch) run (0, ch);
+            if (aL) run (1, 0);
+            if (aR && numCh > 1) run (2, 1);
+            if (lsn == 1) std::copy_n (sc.getChannelPointer (0), n, lsnBuf.data());
+            if (lsn == 2) std::copy_n (sc.getChannelPointer (1), n, lsnBuf.data());
+            if ((aM || aS || lsn >= 3) && numCh > 1)
+            {   // Mid = (L+R)/2, Side = (L-R)/2: cada pagina tiene su propio estado (canal 0 = M, canal 1 = S)
+                float* l = sc.getChannelPointer (0); float* r = sc.getChannelPointer (1);
+                for (int i = 0; i < n; ++i) { const float mm = 0.5f * (l[i] + r[i]), ss = 0.5f * (l[i] - r[i]); l[i] = mm; r[i] = ss; }
+                if (aM) run (3, 0);
+                if (aS) run (4, 1);
+                if (lsn == 3) std::copy_n (l, n, lsnBuf.data());
+                if (lsn == 4) std::copy_n (r, n, lsnBuf.data());
+                for (int i = 0; i < n; ++i) { const float mm = l[i], ss = r[i]; l[i] = mm + ss; r[i] = mm - ss; }
+            }
+            else if (numCh == 1)
+            {
+                if (aM) run (3, 0);
+                if (lsn == 3) std::copy_n (sc.getChannelPointer (0), n, lsnBuf.data());
+            }
+            pageLsn = lsn != 0;
+            if (needDry)
+                for (int ch = 0; ch < numCh && ch < 2; ++ch)
+                {
+                    float* d = sc.getChannelPointer ((size_t) ch); const float* w0 = eqDry[(size_t) ch].data();
+                    for (int i = 0; i < n; ++i) d[i] = w0[i] + eqMix * (d[i] - w0[i]);
+                }
+        }
+    }
 
     if (s.mode == AP)
     {   // Thrust del compresor de bus API medido por frecuencia (D_frecuencias a 31.5 Hz..12 kHz con umbral bajo y ratio infinito, respecto a Normal): med = shelf +12.1 dB a 7.3 kHz y paso alto ~17 Hz; loud = shelf +16.4 dB a 4.8 kHz y shelf grave -16.5 dB a 87 Hz (+3.9 dB de ganancia)
@@ -252,7 +295,8 @@ void TitCompProcessor::processCore (juce::dsp::AudioBlock<float>& m, juce::dsp::
 
             const float g = (float) std::exp (-e * 0.11512925464970229);
             float out = delayed + mix * (delayed * g - delayed);
-            if (listen) out = sc.getSample (ch, i);
+            if (pageLsn) out = lsnBuf[(size_t) i];   // escucha de una pagina del EQ (L, R, M o S)
+            else if (listen) out = sc.getSample (ch, i);
             m.setSample (ch, i, out);
         }
         if (++delayPos >= dlen) delayPos = 0;

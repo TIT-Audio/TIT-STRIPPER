@@ -108,18 +108,23 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     layout.add (makeFloat ("mix",     "Mix",         0.f, 100.f,  100.f, 0.f,   "%",   3, 1.f));
     layout.add (makeFloat ("out",     "Output",    -24.f, 24.f,     0.f, 0.f,   "dB",  3, 0.01f));
 
-    // ---- EQ del sidechain: 10 bandas, inicio limpio ----
-    for (int b = 0; b < kNumBands; ++b)
-    {
-        const juce::String n = "SC EQ " + juce::String (b + 1) + " ";
-        layout.add (std::make_unique<juce::AudioParameterBool>   (juce::ParameterID { pid (b, "used"), 1 }, n + "Created", false));
-        layout.add (std::make_unique<juce::AudioParameterBool>   (juce::ParameterID { pid (b, "on"), 1 },   n + "On", true));
-        layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { pid (b, "type"), 1 }, n + "Type", typeNames(), 0));
-        layout.add (makeFloat (pid (b, "freq"),  n + "Freq",  10.f, 40000.f, 1000.f, 1000.f, "Hz", 2, 0.f));
-        layout.add (makeFloat (pid (b, "gain"),  n + "Gain", -24.f, 24.f,    0.f,    0.f,    "dB", 3, 0.01f));
-        layout.add (makeFloat (pid (b, "q"),     n + "Q",     0.025f, 40.f,  1.f,    1.f,    "", 3, 0.f));
-        layout.add (makeFloat (pid (b, "slope"), n + "Slope", 0.f, 96.f,     12.f,   0.f,    "dB/oct", 3, 1.f));
-    }
+    for (const char* id : { "lsn_l", "lsn_r", "lsn_m", "lsn_s" })   // escucha de cada pagina del EQ (L, R, M, S): solo una a la vez (la interfaz apaga las demas)
+        layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { id, 1 }, juce::String ("Listen ") + juce::String (id).getLastCharacters (1).toUpperCase(), false));
+    layout.add (makeFloat ("eqmix", "EQ Mix", 0.f, 100.f, 100.f, 0.f, "%", 3, 1.f));   // mezcla general del EQ del sidechain (0 = sin EQ, 100 = EQ completo)
+
+    // ---- EQ del sidechain: 10 bandas por pagina (ST, L, R, M, S), inicio limpio ----
+    for (int pg = 0; pg < kNumPages; ++pg)
+        for (int b = 0; b < kNumBands; ++b)
+        {
+            const juce::String n = "SC EQ " + juce::String (pageName (pg)) + " " + juce::String (b + 1) + " ";
+            layout.add (std::make_unique<juce::AudioParameterBool>   (juce::ParameterID { pidp (pg, b, "used"), 1 }, n + "Created", false));
+            layout.add (std::make_unique<juce::AudioParameterBool>   (juce::ParameterID { pidp (pg, b, "on"), 1 },   n + "On", true));
+            layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { pidp (pg, b, "type"), 1 }, n + "Type", typeNames(), 0));
+            layout.add (makeFloat (pidp (pg, b, "freq"),  n + "Freq",  10.f, 40000.f, 1000.f, 1000.f, "Hz", 2, 0.f));
+            layout.add (makeFloat (pidp (pg, b, "gain"),  n + "Gain", -24.f, 24.f,    0.f,    0.f,    "dB", 3, 0.01f));
+            layout.add (makeFloat (pidp (pg, b, "q"),     n + "Q",     0.025f, 40.f,  1.f,    1.f,    "", 3, 0.f));
+            layout.add (makeFloat (pidp (pg, b, "slope"), n + "Slope", 0.f, 96.f,     12.f,   0.f,    "dB/oct", 3, 1.f));
+        }
     return layout;
 }
 } // namespace titc

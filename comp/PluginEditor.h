@@ -26,6 +26,8 @@ private:
         TitLaf();
         void drawLabel (juce::Graphics&, juce::Label&) override;
         void drawToggleButton (juce::Graphics&, juce::ToggleButton&, bool highlighted, bool down) override;
+        void drawComboBox (juce::Graphics&, int w, int h, bool down, int, int, int, int, juce::ComboBox&) override;
+        void positionComboBoxText (juce::ComboBox&, juce::Label&) override;
         juce::Font getComboBoxFont (juce::ComboBox& b) override { return juce::Font (juce::FontOptions (b.getHeight() <= 20 ? (float) b.getHeight() * 0.62f : 15.f)); }
         juce::Font getTextButtonFont (juce::TextButton& b, int h) override { return juce::Font (juce::FontOptions (h <= 20 ? (float) h * 0.62f : juce::jmin (15.f, (float) h * 0.6f))); (void) b; }
     };
@@ -121,6 +123,13 @@ private:
     std::unique_ptr<ButtonAtt> listenAtt, onAtt, autoAtt, autoGainAtt, autoThrAtt, fastAtt, oldAtt;
 
     int selected = 0;
+    int page = 0;   // pagina del EQ del sidechain: 0 ST (L+R), 1 L, 2 R, 3 M, 4 S
+    juce::String pid (int band, const char* name) const { return titc::pidp (page, band, name); }
+    void setPage (int p);
+    juce::Slider eqMixKnob;
+    juce::ToggleButton eqLsnBtn { "Listen" };
+    std::unique_ptr<SliderAtt> eqMixAtt;
+    std::unique_ptr<ButtonAtt> eqLsnAtt;
     std::array<juce::TextButton, titc::kNumBands> bandButtons;
 
     enum { kThr, kRatio, kKnee, kAttack, kRelease, kHold, kLook, kRange, kLink, kMix, kOut, kFreq, kGain, kQ, kSlope, kNumKnobs };

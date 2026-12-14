@@ -65,6 +65,19 @@ void TitCompEditor::TitLaf::drawToggleButton (juce::Graphics& g, juce::ToggleBut
     g.drawFittedText (btn.getButtonText(), area, juce::Justification::centredLeft, 1);
 }
 
+void TitCompEditor::TitLaf::drawComboBox (juce::Graphics& g, int w, int h, bool down, int bx, int by, int bw, int bh, juce::ComboBox& box)
+{
+    if (! (bool) box.getProperties().getWithDefault ("noArrow", false)) { juce::LookAndFeel_V4::drawComboBox (g, w, h, down, bx, by, bw, bh, box); return; }
+    const auto r = juce::Rectangle<float> (0.f, 0.f, (float) w, (float) h).reduced (0.5f);
+    g.setColour (box.findColour (juce::ComboBox::backgroundColourId)); g.fillRoundedRectangle (r, 3.f);
+    g.setColour (box.findColour (juce::ComboBox::outlineColourId)); g.drawRoundedRectangle (r, 3.f, 1.f);
+}
+void TitCompEditor::TitLaf::positionComboBoxText (juce::ComboBox& box, juce::Label& label)
+{
+    if ((bool) box.getProperties().getWithDefault ("noArrow", false)) { label.setBounds (1, 1, box.getWidth() - 2, box.getHeight() - 2); label.setJustificationType (juce::Justification::centred); label.setFont (getComboBoxFont (box)); }
+    else juce::LookAndFeel_V4::positionComboBoxText (box, label);
+}
+
 TitCompEditor::TitLaf::TitLaf()
 {
     const auto dark = juce::Colour (0xff14060f);
@@ -96,11 +109,21 @@ TitCompEditor::TitCompEditor (TitCompProcessor& p) : AudioProcessorEditor (&p), 
     osBox.addItemList (juce::StringArray { "OS: Off", "OS: 2x", "OS: 4x", "OS: 8x" }, 1);
     modeBox.addItemList (modeNames(), 1);
     scSrcBox.addItemList (juce::StringArray { tr ("SC: Interno", "SC: Internal"), tr ("SC: Externo", "SC: External") }, 1);
-    msBox.addItemList (juce::StringArray { tr ("Estereo (L/R)", "Stereo (L/R)"), "Mid/Side" }, 1);
+    msBox.addItemList (juce::StringArray { "ST", "L", "R", "M", "S" }, 1);   // paginas del EQ del sidechain
+    msBox.setSelectedId (1, juce::dontSendNotification);
+    msBox.setTooltip (tr ("Pagina del EQ: ST = L y R juntos, L, R, Mid o Side por separado", "EQ page: ST = L and R together, or L, R, Mid, Side on their own"));
+    msBox.onChange = [this] { setPage (msBox.getSelectedId() - 1); };
     addAndMakeVisible (msBox);
+    eqMixKnob.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+    eqMixKnob.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    eqMixKnob.setPopupDisplayEnabled (true, true, this);
+    eqMixKnob.setTooltip (tr ("Mix del EQ del sidechain (0% = sin EQ, 100% = EQ completo)", "Sidechain EQ mix (0% = no EQ, 100% = full EQ)"));
+    addAndMakeVisible (eqMixKnob);
+    eqLsnBtn.setTooltip (tr ("Escuchar lo que pasa en esta pagina (L, R, M o S) tras su EQ", "Listen to this page (L, R, M or S) after its EQ"));
+    addAndMakeVisible (eqLsnBtn);
     {
-        const juce::String pm { juce::CharPointer_UTF8 ("\xc2\xb1") };
-        for (int v = 3; v <= 12; ++v) dbBox.addItem (pm + juce::String (v) + " dB", v - 2);
+        dbBox.getProperties().set ("noArrow", true);
+        for (int v = 3; v <= 12; ++v) dbBox.addItem (juce::String (v), v - 2);
     }
     for (auto* c : { &osBox, &modeBox, &scSrcBox, &dbBox, &typeBox, &presetBox }) addAndMakeVisible (*c);
     addAndMakeVisible (savePresetBtn);
@@ -133,7 +156,7 @@ TitCompEditor::TitCompEditor (TitCompProcessor& p) : AudioProcessorEditor (&p), 
     osAtt     = std::make_unique<ComboAtt>  (proc.apvts, "os", osBox);
     modeAtt   = std::make_unique<ComboAtt>  (proc.apvts, "mode", modeBox);
     scSrcAtt  = std::make_unique<ComboAtt>  (proc.apvts, "scsrc", scSrcBox);
-    msAtt     = std::make_unique<ComboAtt>  (proc.apvts, "ms", msBox);
+    eqMixAtt  = std::make_unique<SliderAtt> (proc.apvts, "eqmix", eqMixKnob);
     dbAtt     = std::make_unique<ComboAtt>  (proc.apvts, "dbrange", dbBox);
     listenAtt = std::make_unique<ButtonAtt> (proc.apvts, "sclisten", listenBtn);
     autoAtt   = std::make_unique<ButtonAtt> (proc.apvts, "autorel", autoBtn);
@@ -176,7 +199,13 @@ TitCompEditor::TitCompEditor (TitCompProcessor& p) : AudioProcessorEditor (&p), 
     lastModeSeen = prevMode = (int) std::lround (proc.apvts.getRawParameterValue ("mode")->load());
     configureSlots (lastModeSeen);
     history.push_back (snapState()); histPos = 0;
-    selectBand (0);
+    eqLsnBtn.onClick = [this]   // solo una escucha de pagina a la vez
+    {
+        if (page <= 0) return;
+        static const char* lid[] = { "", "lsn_l", "lsn_r", "lsn_m", "lsn_s" };
+        if (eqLsnBtn.getToggleState()) for (int k = 1; k < titc::kNumPages; ++k) if (k != page) setParamGesture (lid[k], 0.f);
+    };
+    setPage (0);
 
     setResizable (true, true);
     setResizeLimits (880, 491, 1376, 768);
@@ -212,6 +241,26 @@ void TitCompEditor::selectBand (int b)
     }
     updateEnabledStates();
     repaint();
+}
+
+void TitCompEditor::setPage (int p)
+{
+    static const char* lid[] = { "", "lsn_l", "lsn_r", "lsn_m", "lsn_s" };
+    const int newPage = juce::jlimit (0, titc::kNumPages - 1, p);
+    const bool followLsn = page > 0 && newPage != page && proc.apvts.getRawParameterValue (lid[page])->load() > 0.5f;
+    eqLsnAtt.reset();
+    if (followLsn) { setParamGesture (lid[page], 0.f); if (newPage > 0) setParamGesture (lid[newPage], 1.f); }   // la escucha activa se va con la pagina elegida
+    page = newPage;
+    msBox.setSelectedId (page + 1, juce::dontSendNotification);
+    if (page > 0)
+    {
+        eqLsnAtt = std::make_unique<ButtonAtt> (proc.apvts, lid[page], eqLsnBtn);
+    }
+    else eqLsnBtn.setToggleState (false, juce::dontSendNotification);
+    eqLsnBtn.setEnabled (page > 0); eqLsnBtn.setAlpha (page > 0 ? 1.0f : 0.3f);
+    int b = 0;
+    for (int i = 0; i < titc::kNumBands; ++i) if (isBandUsed (i)) { b = i; break; }
+    selectBand (b);
 }
 
 void TitCompEditor::updateEnabledStates()
@@ -329,22 +378,24 @@ void TitCompEditor::applyModePreset (int mode)
     setParamGesture ("out", 0.f);
     if (prevMode == UP && mode != UP) setParamGesture ("range", 60.f);   // el Range de UPWARD (aumento maximo) no se arrastra a los otros modos
     if (mode == Clean || mode == DIG) { setParamGesture ("thr", -18.f); if (mode == DIG) { setParamGesture ("dknee", 6.f); setParamGesture ("ratio", 4.f); setParamGesture ("attack", 10.f); setParamGesture ("release", 120.f); } return; }
-    if (mode == VCA)  setParamGesture ("thr", -10.f);
+    if (mode == VCA)  setParamGesture ("thr", -15.f);
     if (mode == FET || mode == FETB) { setParamGesture ("fin", 12.f); setParamGesture ("fout", 29.f); }
     if (mode == OPTO) { setParamGesture ("pr", 40.f); setParamGesture ("gain", 26.f); }
-    if (mode == MU) { setParamGesture ("mutrim", 0.f); setParamGesture ("muthr", 2.f); setParamGesture ("muatt", 1.f); setParamGesture ("murec", 2.f);
+    if (mode == MU) { setParamGesture ("mutrim", 0.f); setParamGesture ("muthr", 10.f); setParamGesture ("muatt", 3.f); setParamGesture ("murec", 3.f);
                       setParamGesture ("mumk", 0.f); setParamGesture ("mufilt", 0.f); setParamGesture ("mix", 100.f); setParamGesture ("link", 100.f); }
-    if (mode == DXX) { setParamGesture ("thr", -18.26f); setParamGesture ("dxcomp", 4.f); setParamGesture ("mix", 100.f); }
-    if (mode == VARI) { setParamGesture ("vin", 0.f); setParamGesture ("vthr", 8.f); setParamGesture ("mix", 100.f); }
+    if (mode == DXX) { setParamGesture ("thr", -8.7f); setParamGesture ("dxcomp", 4.f); setParamGesture ("mix", 100.f); }
+    if (mode == VARI) { setParamGesture ("vin", 18.f); setParamGesture ("vthr", 0.f); setParamGesture ("mix", 100.f); }
     if (mode == UP) { setParamGesture ("thr", -40.f); setParamGesture ("range", 12.f); setParamGesture ("mix", 100.f); setParamGesture ("link", 100.f); }
-    if (mode == AP) { setParamGesture ("apthr", -15.f); setParamGesture ("apratio", 4.f); setParamGesture ("apknee", 0.f); setParamGesture ("apthrust", 1.f); setParamGesture ("apold", 0.f); }
-    if (mode == SL) { setParamGesture ("slthr", -10.f); setParamGesture ("slratio", 4.f); setParamGesture ("slfast", 0.f); }
+    if (mode == AP) { setParamGesture ("apthr", 10.f); setParamGesture ("apratio", 4.f); setParamGesture ("apknee", 0.f); setParamGesture ("apthrust", 0.f); setParamGesture ("apold", 0.f); }
+    if (mode == SL) { setParamGesture ("slthr", 10.f); setParamGesture ("slratio", 4.f); setParamGesture ("slfast", 0.f); }
     const auto& p = presets[mode];
     setParamGesture ("ratio",   (float) p.ratio);
     setParamGesture ("knee",    (float) p.knee);
     setParamGesture ("attack",  (float) p.attack);
     setParamGesture ("release", (float) p.release);
     setParamGesture ("hold",    (float) p.hold);
+    if (mode == AP) { setParamGesture ("attack", 30.f); setParamGesture ("release", 100.f); }   // arranque de AP TIT: Attack 30 ms, Release 0.1 s
+    if (mode == SL) setParamGesture ("release", 100.f);                                       // arranque de SL TIT: Release 0.1 s
 }
 
 // Mandos visibles de cada modo (los de cada compresor original) y su texto
@@ -517,7 +568,7 @@ void TitCompEditor::timerCallback()
     const int osIdx = juce::jlimit (0, 3, (int) std::lround (proc.apvts.getRawParameterValue ("os")->load()));
     viewFs = proc.currentSampleRate.load() * (double) (1 << osIdx);
     for (int b = 0; b < titc::kNumBands; ++b)
-        viewBands[(size_t) b].design (proc.readBandSettings (b), viewFs, 1.0);
+        viewBands[(size_t) b].design (proc.readBandSettings (b, page), viewFs, 1.0);
 
     if ((++tick & 1) == 0)
     {
@@ -598,7 +649,7 @@ float TitCompEditor::yToDb (float y) const
 }
 juce::Point<float> TitCompEditor::nodePosition (int b) const
 {
-    const auto s = proc.readBandSettings (b);
+    const auto s = proc.readBandSettings (b, page);
     return { freqToX (s.freq), dbToY (nodeDraggableInGain (s.type) ? s.gain : 0.f) };
 }
 int TitCompEditor::findNode (juce::Point<float> p) const
@@ -868,8 +919,8 @@ void TitCompEditor::buildSpectrumPaths (const titspec::StereoSpectrum& sp, juce:
     const float bottom = disp.getBottom();
     const int nb = sp.numBars(); if (nb < 2 || sp.sampleRate() <= 0.0) return;
     const auto& ed = sp.edges(); std::vector<float> sm = sp.smooth(); if (! specFft) titspec::toneSkirt (sm);   // tono puro aislado: vecinas con la caida de la referencia (solo dibujo)
-    auto yOf = [&] (float db, double f) { const float v = db + 4.5f * (float) std::log2 (f / 1000.0);   // inclinacion 4.5 dB/oct
-                                          const float t = juce::jlimit (0.f, 1.f, (v + 100.f) / 85.f);   // -100 dB ... -15 dB
+    auto yOf = [&] (float db, double)   // como TIT METER: dBFS absolutos, -50 ... 0 dB, sin inclinacion
+                                        { const float t = juce::jlimit (0.f, 1.f, (db + 50.f) / 50.f);
                                           return bottom - t * disp.getHeight(); };
     if (specFft)
     {
@@ -1142,20 +1193,22 @@ void TitCompEditor::resized()
     osBox.setBounds     (S (40),  S (12), S (72),  S (26));
     modeBox.setBounds   (S (116), S (12), S (112), S (26));
     scSrcBox.setBounds  (S (232), S (12), S (100), S (26));
-    listenBtn.setBounds (S (336), S (12), S (92),  S (26));
-    msBox.setBounds     (S (432), S (12), S (100), S (26));
-    presetBox.setBounds (S (536), S (12), S (88),  S (26));
-    savePresetBtn.setBounds (S (628), S (12), S (54), S (26));
-    presetMenuBtn.setBounds (S (686), S (12), S (36), S (26));
-    abBtn.setBounds     (S (728), S (12), S (36),  S (26));
-    undoBtn.setBounds   (S (768), S (12), S (32),  S (26));
-    redoBtn.setBounds   (S (804), S (12), S (32),  S (26));
-    autoThrBtn.setBounds  (S (846), S (12), S (96),  S (26));
-    autoGainBtn.setBounds (S (946), S (12), S (114), S (26));
+    listenBtn.setBounds (S (336), S (12), S (80),  S (26));
+    msBox.setBounds     (S (420), S (12), S (52),  S (26));
+    eqMixKnob.setBounds (S (476), S (3),  S (44),  S (44));
+    eqLsnBtn.setBounds  (S (524), S (12), S (56),  S (26));
+    presetBox.setBounds (S (584), S (12), S (56),  S (26));
+    savePresetBtn.setBounds (S (644), S (12), S (48), S (26));
+    presetMenuBtn.setBounds (S (696), S (12), S (36), S (26));
+    abBtn.setBounds     (S (736), S (12), S (36),  S (26));
+    undoBtn.setBounds   (S (776), S (12), S (32),  S (26));
+    redoBtn.setBounds   (S (812), S (12), S (32),  S (26));
+    autoThrBtn.setBounds  (S (848), S (12), S (96),  S (26));
+    autoGainBtn.setBounds (S (948), S (12), S (110), S (26));
     {
         const auto d = displayArea();
         specModeBtn.setBounds ((int) d.getX() + S (40), (int) d.getY() + S (6), S (34), S (16));
-        dbBox.setBounds ((int) d.getRight() - S (62), (int) d.getY() + S (6), S (56), S (16));
+        dbBox.setBounds ((int) d.getRight() - S (34), (int) d.getY() + S (6), S (28), S (14));
         scWarn.setBounds ((int) d.getX() + S (82), (int) d.getY() + S (6), S (250), S (18));
     }
 

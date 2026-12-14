@@ -35,7 +35,7 @@ public:
     std::unique_ptr<juce::XmlElement> currentStateXml() { auto st = apvts.copyState(); st.setProperty ("titVersion", 3, nullptr); return st.createXml(); }
     void setStateInformation (const void*, int) override;
 
-    titq::BandSettings readBandSettings (int band) const;
+    titq::BandSettings readBandSettings (int band, int page = 0) const;
     titc::Settings readSettings() const;          // ajustes efectivos (ya acotados a lo que permite cada modo); los usa tambien el grafico de rodilla
 
     juce::AudioProcessorValueTreeState apvts;
@@ -66,7 +66,9 @@ private:
     void processCore (juce::dsp::AudioBlock<float>& m, juce::dsp::AudioBlock<float>& sc,
                       const titc::Settings& s, bool listen, float mix, double lookMs);
 
-    std::array<BandRt, titc::kNumBands> bands;
+    std::array<std::array<BandRt, titc::kNumBands>, titc::kNumPages> bands;   // paginas ST, L, R, M, S
+    std::array<std::vector<float>, 2> eqDry;
+    std::vector<float> lsnBuf;   // senal de la pagina del EQ que se escucha (L, R, M o S)
     std::array<std::unique_ptr<juce::dsp::Oversampling<float>>, 3> osMain, osSc;
     int currentOs = 0, osFactor = 1, lastLatency = -1;
     double osLatency = 0.0;

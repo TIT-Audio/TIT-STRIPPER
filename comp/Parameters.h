@@ -5,7 +5,8 @@
 
 namespace titc
 {
-constexpr int kNumBands = 10;   // bandas del EQ del sidechain
+constexpr int kNumBands = 10;   // bandas del EQ del sidechain por pagina
+constexpr int kNumPages = 5;    // paginas del EQ: 0 = ST (L y R juntos), 1 = L, 2 = R, 3 = M, 4 = S
 
 // curvas disponibles en el EQ del sidechain (coinciden con los primeros valores de titq::BandType)
 inline const juce::StringArray& typeNames()
@@ -19,6 +20,13 @@ inline const juce::StringArray& modeNames()
     return n;
 }
 inline juce::String pid (int band, const char* name) { return "b" + juce::String (band + 1) + "_" + name; }
+// pagina 0 (ST) conserva los ids de siempre (los presets antiguos siguen valiendo); L/R/M/S llevan prefijo
+inline juce::String pidp (int page, int band, const char* name)
+{
+    static const char* pre[] = { "", "l_", "r_", "m_", "s_" };
+    return juce::String (pre[juce::jlimit (0, kNumPages - 1, page)]) + pid (band, name);
+}
+inline const char* pageName (int page) { static const char* n[] = { "ST", "L", "R", "M", "S" }; return n[juce::jlimit (0, kNumPages - 1, page)]; }
 
 juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
