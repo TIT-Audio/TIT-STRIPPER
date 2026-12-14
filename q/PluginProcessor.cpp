@@ -440,7 +440,7 @@ void TitQProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         const int laNew = juce::jlimit (0, kLaRing - 16, juce::roundToInt (laParam->load() * 0.001 * currentSampleRate.load()));
         if (laNew != laCur)
         {   // el retardo sigue al mando al instante SIN vaciar el anillo (antes se vaciaba en cada paso y la musica se cortaba)
-            if (laCur == 0 && laCurF <= 0.0) for (auto& r : laRing) r.fill (0.f);   // solo al encender (el anillo no se escribia mientras estaba apagado)
+            if (laCur == 0 && laSet <= 0 && laFadePos >= kLaFade) for (auto& r : laRing) r.fill (0.f);   // solo al encender (el anillo no se escribia mientras estaba apagado)
             laCur = laNew; laLatency.store (laNew);
             laQuiet = 0; laReportPending = true;
         }
@@ -682,26 +682,26 @@ void TitQProcessor::setStateInformation (const void* data, int size)
 // ---------------------------------------------------------------- lookahead y anchura
 void TitQProcessor::lookaheadDelay (juce::AudioBuffer<float>& main, int numCh, int start, int n)
 {
-    const double target = (double) laCur;
-    if (target <= 0.0 && laCurF <= 0.0) { laCurF = 0.0; return; }
+    const int target = laCur;
+    if (target <= 0 && laSet <= 0 && laFadePos >= kLaFade) return;
     constexpr int mask = kLaRing - 1;
-    constexpr double slew = 0.05;   // el retardo se desliza hacia el valor del mando a 0,05 muestras por muestra (leve cambio de tono mientras se mueve): un salto de golpe producia un clic
-    double endF = laCurF;
+    int eFrom = laFrom, eSet = laSet, ePos = laFadePos;
     for (int ch = 0; ch < std::min (numCh, 2); ++ch)
     {
         float* d = main.getWritePointer (ch) + start;
         auto& r = laRing[(size_t) ch];
-        int w = laWrite; double cf = laCurF;
+        int w = laWrite, from = laFrom, set = laSet, fp = laFadePos;
         for (int i = 0; i < n; ++i, ++w)
         {
+            if (fp >= kLaFade && set != target) { from = set; set = target; fp = 0; }   // nuevo valor: fundido cruzado desde el retardo anterior
             r[(size_t) (w & mask)] = d[i];
-            if (cf < target) cf = std::min (target, cf + slew); else if (cf > target) cf = std::max (target, cf - slew);
-            const double x = (double) w - cf; const double fl = std::floor (x); const float fr = (float) (x - fl); const int i0 = (int) fl;
-            d[i] = r[(size_t) (i0 & mask)] * (1.f - fr) + r[(size_t) ((i0 + 1) & mask)] * fr;
+            const float b = r[(size_t) ((w - set) & mask)];
+            if (fp >= kLaFade) d[i] = b;
+            else { const float a = r[(size_t) ((w - from) & mask)]; d[i] = a + (b - a) * ((float) fp / (float) kLaFade); ++fp; }
         }
-        endF = cf;
+        eFrom = from; eSet = set; ePos = fp;
     }
-    laCurF = endF;
+    laFrom = eFrom; laSet = eSet; laFadePos = ePos;
     laWrite = (laWrite + n) & mask;
 }
 
