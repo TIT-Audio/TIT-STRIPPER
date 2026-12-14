@@ -69,7 +69,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
         layout.add (std::make_unique<juce::AudioParameterBool>   (juce::ParameterID { pid (b, "on"), 1 },   n + "On", true));
         layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { pid (b, "type"), 1 }, n + "Type", typeNames(), Bell));
         layout.add (makeFloat (pid (b, "freq"),   n + "Freq",    10.f, 40000.f, 1000.f,     1000.f, "Hz", 2, 0.f));
-        layout.add (makeFloat (pid (b, "gain"),   n + "Gain",   -24.f, 24.f,    0.f,        0.f,    "dB", 3, 0.01f));
+        layout.add (makeFloat (pid (b, "gain"),   n + "Gain",   -30.f, 30.f,    0.f,        0.f,    "dB", 3, 0.01f));
         layout.add (makeFloat (pid (b, "q"),      n + "Q",       0.025f, 40.f,  1.f,        1.f,    "", 3, 0.f));
         layout.add (makeFloat (pid (b, "slope"),  n + "Slope",   0.f, 120.f,     12.f,       0.f,    "dB/oct", 3, 1.f));   // de 1 dB en 1 dB
         layout.add (makeFloat (pid (b, "boost"),  n + "BOOB",   0.f, 10.f,     0.f,        0.f,    "", 3, 0.1f));
@@ -80,7 +80,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
         layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { pid (b, "dyn"), 1 }, n + "Dynamic", false));
         layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { pid (b, "dyndir"), 1 }, n + "Dynamic Direction",
                     juce::StringArray { "Above", "Below" }, 0));
-        layout.add (makeFloat (pid (b, "range"),   n + "Range",     -24.f, 24.f, -2.f,  0.f,   "dB", 3, 0.1f));
+        layout.add (makeFloat (pid (b, "range"),   n + "Range",     -30.f, 30.f, -2.f,  0.f,   "dB", 3, 0.1f));
         layout.add (makeFloat (pid (b, "thr"),     n + "Threshold", -80.f, 0.f,   -30.f, 0.f,   "dB", 3, 0.1f));
         layout.add (makeFloat (pid (b, "ratio"),   n + "Ratio",      1.f,  20.f,   4.f,  4.f,   ":1", 3, 0.1f));
         layout.add (makeFloat (pid (b, "attack"),  n + "Attack",     0.1f, 300.f,  10.f, 20.f,  "ms", 2, 0.f));
@@ -92,7 +92,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
         // SP: dinamica espectral (capa independiente de la dinamica normal; solo actua en las frecuencias que sobresalen)
         layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { pid (b, "sp"), 1 }, n + "SP Spectral", false));
         layout.add (makeFloat (pid (b, "spthr"), n + "SP Threshold", -80.f, 0.f, -30.f, 0.f, "dB", 3, 0.1f));   // umbral fijo; el automatico es el boton A
-        layout.add (makeFloat (pid (b, "spdepth"), n + "SP Range",     -24.f, 24.f,  -2.f, 0.f,  "dB", 3, 0.1f));   // negativo recorta, positivo realza
+        layout.add (makeFloat (pid (b, "spdepth"), n + "SP Range",     -30.f, 30.f,  -2.f, 0.f,  "dB", 3, 0.1f));   // negativo recorta, positivo realza
         layout.add (makeFloat (pid (b, "spratio"), n + "SP Ratio",     1.f,  20.f,   4.f,  4.f,  ":1", 3, 0.1f));
         layout.add (makeFloat (pid (b, "spknee"),  n + "SP Knee",      0.f,  30.f,   6.f,  0.f,  "dB", 3, 0.1f));
         layout.add (makeFloat (pid (b, "spatt"),   n + "SP Attack",    1.f,  500.f,  20.f, 50.f, "ms", 2, 0.f));

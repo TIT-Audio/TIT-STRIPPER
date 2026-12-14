@@ -21,14 +21,14 @@ struct ClickConfig
     {
         juce::String action;            // HighPass | LowPass | LowShelf | HighShelf | Bell | None
         double minHz = 20.0, maxHz = 30.0, slope = 12.0;
-        double minDb = -24.0, maxDb = 24.0;   // altura del clic (dB) en la que vale la zona
+        double minDb = -30.0, maxDb = 30.0;   // altura del clic (dB) en la que vale la zona
         int clicks = 1;                 // 1 = un clic, 2 = doble clic
     };
     enum { kBass, kLowShelf, kHighShelf, kTreble, kNumZones };
-    Zone zones[kNumZones] = { { "HighPass",  20.0,    30.0,    12.0, -24.0, 24.0, 1 },
-                              { "LowShelf",  31.0,    50.0,    12.0, -24.0, 24.0, 1 },
-                              { "HighShelf", 12000.0, 18000.0, 12.0, -24.0, 24.0, 2 },
-                              { "LowPass",   19000.0, 21000.0, 12.0, -24.0, 24.0, 1 } };
+    Zone zones[kNumZones] = { { "HighPass",  20.0,    30.0,    12.0, -30.0, 30.0, 1 },
+                              { "LowShelf",  31.0,    50.0,    12.0, -30.0, 30.0, 1 },
+                              { "HighShelf", 12000.0, 18000.0, 12.0, -30.0, 30.0, 2 },
+                              { "LowPass",   19000.0, 21000.0, 12.0, -30.0, 30.0, 1 } };
     static const char* zoneKey (int i)  { static const char* k[] = { "bassZone", "lowShelfZone", "highShelfZone", "trebleZone" }; return k[i]; }
     static const char* zoneName (int i) { static const char* k[] = { "Bass zone", "Low shelf zone", "High shelf zone", "Treble zone" }; return k[i]; }
 

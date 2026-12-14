@@ -97,13 +97,13 @@ public:
         animMsSl.onValueChange = [this] { TitQProcessor::setSettingInt ("dbAnimMs", (int) animMsSl.getValue()); };
         addAndMakeVisible (animMsSl);
         label (lblDefRange, tr ("Rango por defecto al activar Dynamic", "Default range when Dynamic is switched on"));
-        defRangeSl.setSliderStyle (juce::Slider::LinearHorizontal); defRangeSl.setRange (1.0, 24.0, 1.0); defRangeSl.setTextValueSuffix (" dB");
+        defRangeSl.setSliderStyle (juce::Slider::LinearHorizontal); defRangeSl.setRange (1.0, 30.0, 1.0); defRangeSl.setTextValueSuffix (" dB");
         defRangeSl.setTextBoxStyle (juce::Slider::TextBoxRight, false, 66, 20);
         defRangeSl.setValue (TitQProcessor::settingInt ("defRange", 2), juce::dontSendNotification);
         defRangeSl.onValueChange = [this] { TitQProcessor::setSettingInt ("defRange", (int) defRangeSl.getValue()); };
         addAndMakeVisible (defRangeSl);
         label (lblDefSpRange, tr ("Rango por defecto al activar SP", "Default range when SP is switched on"));
-        defSpRangeSl.setSliderStyle (juce::Slider::LinearHorizontal); defSpRangeSl.setRange (1.0, 24.0, 1.0); defSpRangeSl.setTextValueSuffix (" dB");
+        defSpRangeSl.setSliderStyle (juce::Slider::LinearHorizontal); defSpRangeSl.setRange (1.0, 30.0, 1.0); defSpRangeSl.setTextValueSuffix (" dB");
         defSpRangeSl.setTextBoxStyle (juce::Slider::TextBoxRight, false, 66, 20);
         defSpRangeSl.setValue (TitQProcessor::settingInt ("defSpRange", 2), juce::dontSendNotification);
         defSpRangeSl.onValueChange = [this] { TitQProcessor::setSettingInt ("defSpRange", (int) defSpRangeSl.getValue()); };
@@ -809,7 +809,7 @@ TitQEditor::TitQEditor (TitQProcessor& p) : AudioProcessorEditor (&p), proc (p)
             {   // al activar: si el rango sigue en su valor de fabrica (-2 dB), se aplica el rango por defecto de Ajustes
                 const bool isDyn = ! std::strcmp (name, "dyn");
                 const juce::String key = isDyn ? "range" : "spdepth";
-                const float want = -(float) juce::jlimit (1, 24, TitQProcessor::settingInt (isDyn ? "defRange" : "defSpRange", 2));
+                const float want = -(float) juce::jlimit (1, 30, TitQProcessor::settingInt (isDyn ? "defRange" : "defSpRange", 2));
                 for (int b = 0; b < kNumBands; ++b)
                 {
                     if (b != selected && ! ((multiSel & (1u << selected)) && (multiSel & (1u << b)))) continue;
@@ -2366,7 +2366,7 @@ void TitQEditor::applyRangeEditor()
     if (rangeEdit == nullptr || ! rangeEdit->isVisible()) return;
     const juce::String t = rangeEdit->getText().trim();
     if (t.containsAnyOf ("0123456789") && rangeEditBand >= 0)
-        setParamGesture (pid (rangeEditBand, rangeEditSp ? "spdepth" : "range"), juce::jlimit (-24.f, 24.f, t.getFloatValue()));
+        setParamGesture (pid (rangeEditBand, rangeEditSp ? "spdepth" : "range"), juce::jlimit (-30.f, 30.f, t.getFloatValue()));
     closeRangeEditor();
 }
 
@@ -2560,7 +2560,7 @@ void TitQEditor::mouseDrag (const juce::MouseEvent& e)
     if (dragSpBand >= 0)
     {
         const float dDb = (yToDb (e.position.y) - yToDb (dragSpY0)) / dragSpW;
-        const float r = juce::jlimit (-24.f, 24.f, std::round ((dragSpDepth0 + dDb) * 10.f) / 10.f);
+        const float r = juce::jlimit (-30.f, 30.f, std::round ((dragSpDepth0 + dDb) * 10.f) / 10.f);
         setParam (pid (dragSpBand, "spdepth"), std::abs (r) < 0.05f ? 0.f : r);
         repaint (displayArea().toNearestInt().expanded (4));
         return;
@@ -2568,7 +2568,7 @@ void TitQEditor::mouseDrag (const juce::MouseEvent& e)
     if (dragRangeBand >= 0)
     {
         const float dDb = yToDb (e.position.y) - yToDb (dragRangeY0);
-        const float r = juce::jlimit (-24.f, 24.f, std::round ((dragRange0 + dDb) * 10.f) / 10.f);
+        const float r = juce::jlimit (-30.f, 30.f, std::round ((dragRange0 + dDb) * 10.f) / 10.f);
         setParam (pid (dragRangeBand, "range"), std::abs (r) < 0.05f ? 0.f : r);
         if (TitQProcessor::settingInt ("dbGrow", 1) == 1)
         {
