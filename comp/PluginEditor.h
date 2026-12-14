@@ -128,9 +128,9 @@ private:
     int page = 0;   // pagina del EQ del sidechain: 0 ST (L+R), 1 L, 2 R, 3 M, 4 S
     juce::String pid (int band, const char* name) const { return titc::pidp (page, band, name); }
     void setPage (int p);
-    juce::Slider eqMixKnob;
+    juce::Slider eqMixKnob, eqInKnob;
     juce::ToggleButton eqLsnBtn { "Listen" };
-    std::unique_ptr<SliderAtt> eqMixAtt;
+    std::unique_ptr<SliderAtt> eqMixAtt, eqInAtt;
     std::unique_ptr<ButtonAtt> eqLsnAtt;
     std::array<juce::TextButton, titc::kNumBands> bandButtons;
 

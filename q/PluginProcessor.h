@@ -63,6 +63,8 @@ public:
     std::atomic<double> currentSampleRate { 44100.0 };
     // cuánto está actuando la dinámica en cada banda (0..1); la interfaz lo lee para mover la curva
     std::array<std::atomic<float>, titq::kNumBands> dynAmount {};
+    std::array<std::atomic<float>, titq::kNumBands> dynLevelDb {};   // nivel (dB) que ve el detector de cada banda dinamica (-200 = nada): medidor del mando THR
+    float spLevelDb (int b) const noexcept { return spActiveFlag.load() ? spEngine.publishedLevel (b) : -200.f; }
     // analizador FFT (entrada y salida) y estado de la entrada de sidechain externa
     std::atomic<bool> analyzerOn { true };           // boton M: con el medidor apagado no se alimenta el analizador (ahorra CPU)
     titspec::StereoFeed analyzerPre, analyzerPost, analyzerSc;   // analyzerSc: entrada de sidechain externo (solo si se pide verla)

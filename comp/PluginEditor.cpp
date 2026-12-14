@@ -119,6 +119,12 @@ TitCompEditor::TitCompEditor (TitCompProcessor& p) : AudioProcessorEditor (&p), 
     eqMixKnob.setPopupDisplayEnabled (true, true, this);
     eqMixKnob.setTooltip (tr ("Mix general: 0% = senal sin pasar por TIT COMP, 100% = solo la senal procesada", "Overall mix: 0% = signal bypassing TIT COMP, 100% = processed signal only"));
     addAndMakeVisible (eqMixKnob);
+    eqInKnob.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+    eqInKnob.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    eqInKnob.setPopupDisplayEnabled (true, true, this);
+    eqInKnob.setDoubleClickReturnValue (true, 0.0);
+    eqInKnob.setTooltip (tr ("Input: sube o baja la senal que entra al compresor (-20 a +20 dB; 0 = sin cambio, en el centro). Tambien se oye con el Mix general al 0 % (como un fader de entrada)", "Input: raises or lowers the signal going into the compressor (-20 to +20 dB; 0 = unchanged, at the centre). It is also heard with the overall Mix at 0% (like an input fader)"));
+    addAndMakeVisible (eqInKnob);
     eqLsnBtn.setTooltip (tr ("Escuchar lo que pasa en esta pagina (L, R, M o S) tras su EQ", "Listen to this page (L, R, M or S) after its EQ"));
     addAndMakeVisible (eqLsnBtn);
     {
@@ -157,6 +163,7 @@ TitCompEditor::TitCompEditor (TitCompProcessor& p) : AudioProcessorEditor (&p), 
     modeAtt   = std::make_unique<ComboAtt>  (proc.apvts, "mode", modeBox);
     scSrcAtt  = std::make_unique<ComboAtt>  (proc.apvts, "scsrc", scSrcBox);
     eqMixAtt  = std::make_unique<SliderAtt> (proc.apvts, "gmix", eqMixKnob);
+    eqInAtt   = std::make_unique<SliderAtt> (proc.apvts, "gin", eqInKnob);
     dbAtt     = std::make_unique<ComboAtt>  (proc.apvts, "dbrange", dbBox);
     listenAtt = std::make_unique<ButtonAtt> (proc.apvts, "sclisten", listenBtn);
     autoAtt   = std::make_unique<ButtonAtt> (proc.apvts, "autorel", autoBtn);
@@ -968,6 +975,7 @@ void TitCompEditor::paint (juce::Graphics& g)
     if (! embedded) g.drawImage (background, getLocalBounds().toFloat(), juce::RectanglePlacement::fillDestination);
     g.setColour (juce::Colour (0xff10040b).withAlpha (0.72f));   // fondo oscuro tras el mando Mix para que se vea sobre la imagen
     g.fillEllipse (eqMixKnob.getBounds().toFloat());
+    g.fillEllipse (eqInKnob.getBounds().toFloat());
 
     const float s = (float) scale;
     const auto disp = displayArea();
@@ -1300,7 +1308,8 @@ void TitCompEditor::resized()
     scale = getWidth() / 1100.0;
     auto S = [this] (int v) { return juce::roundToInt ((double) v * scale); };
 
-    osBox.setBounds     (S (40),  S (12), S (72),  S (26));
+    eqInKnob.setBounds  (S (2),   S (3),  S (44),  S (44));   // Input general: esquina superior izquierda (0 al centro)
+    osBox.setBounds     (S (50),  S (12), S (62),  S (26));
     modeBox.setBounds   (S (116), S (12), S (112), S (26));
     scSrcBox.setBounds  (S (232), S (12), S (100), S (26));
     listenBtn.setBounds (S (336), S (12), S (80),  S (26));

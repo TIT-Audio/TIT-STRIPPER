@@ -56,6 +56,7 @@ private:
     struct TitLaf : juce::LookAndFeel_V4
     {
         TitLaf();
+        juce::Colour meterCol { juce::Colours::white };   // color de la linea de nivel que rodea el mando THR (Settings)
         void drawLabel (juce::Graphics&, juce::Label&) override;
         void drawToggleButton (juce::Graphics&, juce::ToggleButton&, bool highlighted, bool down) override;
         void drawRotarySlider (juce::Graphics&, int x, int y, int w, int h, float pos, float a0, float a1, juce::Slider&) override;

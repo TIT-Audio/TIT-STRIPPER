@@ -27,6 +27,7 @@ TitQProcessor::TitQProcessor()
         p.spdir = get ("spdir"); p.spsrc = get ("spsrc"); p.spscfree = get ("spscfree"); p.spscfreq = get ("spscfreq"); p.spscq = get ("spscq"); p.sptilt = get ("sptilt");
     }
     for (auto& a : dynAmount) a.store (0.f);
+    for (auto& a : dynLevelDb) a.store (-200.f);
     osParam  = apvts.getRawParameterValue ("os");
     outParam = apvts.getRawParameterValue ("out");
     agParam  = apvts.getRawParameterValue ("autogain");
@@ -192,6 +193,7 @@ void TitQProcessor::updateBands (const float* intL, const float* intR, const flo
                 const double k = 1.0 - std::exp (-1.0 / (fs * tau));
                 for (int i = 0; i < n; ++i) rt.ms += k * ((double) tmp[i] * tmp[i] - rt.ms);
                 const double levelDb = 10.0 * std::log10 (rt.ms + 1.0e-12);
+                dynLevelDb[(size_t) b].store ((float) levelDb, std::memory_order_relaxed);
 
                 // ---- compresor / expansor con soft knee ----
                 // Above: actúa cuando el nivel SUPERA el umbral (estándar).
@@ -243,7 +245,7 @@ void TitQProcessor::updateBands (const float* intL, const float* intR, const flo
         else
         {
             rt.amount = 0.f; rt.slowAmt = 0.f; rt.g1 = rt.g2 = 0.f;
-            rt.ms = 0.0;
+            rt.ms = 0.0; dynLevelDb[(size_t) b].store (-200.f, std::memory_order_relaxed);
         }
 
         dynAmount[(size_t) b].store (rt.amount, std::memory_order_relaxed);

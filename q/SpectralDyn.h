@@ -35,6 +35,7 @@ public:
     static constexpr int latency() { return kN; }
 
     // reduccion total actual (dB; <= 0 al reducir) a una frecuencia, interpolada entre bins: la interfaz la dibuja sobre la curva rosa en vivo
+    float publishedLevel (int bi) const noexcept { return pubLevel[(size_t) bi].load (std::memory_order_relaxed) - 200.f; }   // para el medidor del mando THR
     float publishedDb (double f) const noexcept
     {
         const double pos = std::clamp (f * (double) kN / std::max (1.0, fs), 0.0, (double) kBins - 1.001);
@@ -94,6 +95,7 @@ private:
     std::vector<float> extRing;
     bool haveExt = false;
     std::array<float, kMaxBands> autoRef {};
+    std::array<std::atomic<float>, kMaxBands> pubLevel {};   // nivel (dB, +200) que ve cada banda: el maximo en su zona; 0 = sin dato
     std::array<std::atomic<float>, kBins> pubDb {};   // reduccion total del ultimo fotograma (para dibujarla)
     int wp = 0, sinceFrame = 0, outRead = 0, outFill = 0;
     std::array<std::vector<float>, kMaxBands> smooth;   // reducción (dB, <= 0) suavizada en el tiempo, por banda y por bin
@@ -192,7 +194,7 @@ private:
             {
                 const auto& b = (*cfg)[(size_t) bi];
                 auto& sm = smooth[(size_t) bi];
-                if (! b.active) { std::fill (sm.begin(), sm.end(), 0.f); continue; }
+                if (! b.active) { std::fill (sm.begin(), sm.end(), 0.f); pubLevel[(size_t) bi].store (0.f, std::memory_order_relaxed); continue; }
                 const bool ext = b.useExt && haveExt;
                 const auto& Ls = ext ? Le : L; const auto& cs = ext ? cumE : cum;
                 const int m = (int) std::lround ((1.0 - std::clamp (b.density, 0.0, 1.0)) * 6.0);   // densidad baja = zonas anchas (nivel suavizado entre bins)
@@ -202,7 +204,7 @@ private:
                 const double slope = b.expand ? std::max (0.0, b.ratio - 1.0) : 1.0 - 1.0 / std::max (1.0, b.ratio), knee = std::max (0.0, b.kneeDb);
 
                 // sidechain libre: un único nivel (dB) de la banda scFreq/scQ para todo el fotograma
-                double scOver = 0.0;
+                double scOver = 0.0; float lvMax = -200.f;   // lvMax: nivel mas alto de la zona de la banda (para el medidor del THR)
                 if (b.scFree)
                 {
                     const double bw = 2.0 * std::asinh (1.0 / (2.0 * std::max (0.1, b.scQ))) / std::log (2.0);
@@ -213,7 +215,7 @@ private:
                     float& ref = autoRef[(size_t) bi];
                     const double cf = std::exp (-hopSec / 2.0);   // referencia lenta (2 s) para el modo automático
                     ref = (float) (cf * ref + (1.0 - cf) * lvl);
-                    scOver = autoThr ? lvl - (ref + 3.0) : lvl - b.thrDb;
+                    scOver = autoThr ? lvl - (ref + 3.0) : lvl - b.thrDb; lvMax = lvl;
                 }
                 std::array<double, kBins> tg {};
                 for (int k = 1; k < kBins; ++k)
@@ -228,6 +230,7 @@ private:
                         else
                         {
                             const float lv = Ls[(size_t) k];
+                            if (w > 0.3) lvMax = std::max (lvMax, lv + (b.tilt ? tiltDb[(size_t) k] : 0.f));
                             over = autoThr ? lv - avgOf (cs, k, std::max (3, (int) std::lround (k * 0.14))) - 6.0 : lv + (b.tilt ? tiltDb[(size_t) k] : 0.f) - b.thrDb;
                         }
                         if (b.expand) over = -over;     // expandir: actua por debajo del umbral
@@ -238,6 +241,7 @@ private:
                     }
                     tg[(size_t) k] = target;
                 }
+                pubLevel[(size_t) bi].store (lvMax > -150.f ? lvMax + 200.f : 0.f, std::memory_order_relaxed);
                 // densidad: baja = la reducción se extiende a los bins vecinos (zonas anchas); alta = solo el bin que supera el umbral
                 if (m > 0 && ! b.expand)   // (al expandir no se extiende: la reducción caería sobre los bins fuertes)
                 {

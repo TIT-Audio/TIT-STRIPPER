@@ -165,6 +165,11 @@ public:
         spModeBox.setSelectedId (TitQProcessor::settingInt ("spcolmode", 0) == 1 ? 2 : 1, juce::dontSendNotification);
         spModeBox.onChange = [this] { TitQProcessor::setSettingInt ("spcolmode", spModeBox.getSelectedId() - 1); };
         addAndMakeVisible (spModeBox);
+        label (lblThrM, tr ("Color de la linea de nivel del mando THR (Dynamic y SP)", "THR knob level line colour (Dynamic and SP)"));
+        {   const auto sc = TitQProcessor::settingStr ("thrmeter", "");
+            thrMBtn.setColour (juce::TextButton::buttonColourId, sc.isNotEmpty() ? juce::Colour::fromString (sc) : juce::Colours::white);
+            thrMBtn.setButtonText (tr ("Elegir", "Pick")); thrMBtn.setColour (juce::TextButton::textColourOffId, juce::Colours::black);
+            addAndMakeVisible (thrMBtn); }
         label (lblAnPost, tr ("Color del espectro (despues de ecualizar)", "Spectrum colour (after EQ)"));
         label (lblAnPre,  tr ("Color del espectro (antes de ecualizar)", "Spectrum colour (before EQ)"));
         label (lblAnScC,  tr ("Color del espectro del sidechain externo", "External sidechain spectrum colour"));
@@ -201,6 +206,7 @@ public:
                 std::function<void (juce::Colour)> cb; };
             juce::CallOutBox::launchAsynchronously (std::make_unique<Sel> (btn.findColour (juce::TextButton::buttonColourId), [&btn, save] (juce::Colour c) { btn.setColour (juce::TextButton::buttonColourId, c); btn.repaint(); save (c); }), btn.getScreenBounds(), nullptr);
         };
+        thrMBtn.onClick = [this, pickColour] { pickColour (thrMBtn, [] (juce::Colour c) { TitQProcessor::setSettingStr ("thrmeter", c.toString()); }); };
         anPostBtn.onClick = [this, pickColour] { pickColour (anPostBtn, [] (juce::Colour c) { TitQProcessor::setSettingStr ("anapost", c.toString()); }); };
         anPreBtn.onClick  = [this, pickColour] { pickColour (anPreBtn,  [] (juce::Colour c) { TitQProcessor::setSettingStr ("anapre",  c.toString()); }); };
         anScBtn.onClick   = [this, pickColour] { pickColour (anScBtn,   [] (juce::Colour c) { TitQProcessor::setSettingStr ("anasc",   c.toString()); }); };
@@ -413,6 +419,7 @@ private:
             row (lblAnPost,  anPostBtn);
             row (lblAnPre,   anPreBtn);
             row (lblAnScC,   anScBtn);
+            row (lblThrM,    thrMBtn);
             row (lblPopupMs, popupMsSl);
             row (lblHzMin,   hzMinBox);
             row (lblHzMax,   hzMaxBox);
@@ -540,8 +547,8 @@ private:
     juce::TextEditor rngFrom[6], rngTo[6];
     juce::Label lblColMode, lblColors, lblRanges, lblSpCol, lblSpMode, lblDyMode, lblDyCol;
     juce::ComboBox spModeBox, dyModeBox;
-    juce::TextButton spColBtn, dyColBtn, anPostBtn, anPreBtn, anScBtn;
-    juce::Label lblAnPost, lblAnPre, lblAnScC;
+    juce::TextButton spColBtn, dyColBtn, anPostBtn, anPreBtn, anScBtn, thrMBtn;
+    juce::Label lblAnPost, lblAnPre, lblAnScC, lblThrM;
     juce::TextButton defaultBtn, saveBtn, deleteBtn, folderBtn;
     juce::TextEditor nameEd;
     juce::Slider popupMsSl, defRangeSl, defSpRangeSl, newSlope, wheelSpeed, opPanel, opFill, opShadow, opNode, growMsSl, animMsSl;
@@ -625,6 +632,14 @@ void TitQEditor::TitLaf::drawRotarySlider (juce::Graphics& g, int x, int y, int 
     g.fillEllipse (cx - ra + th * 0.6f, cy - ra + th * 0.6f, 2 * (ra - th * 0.6f), 2 * (ra - th * 0.6f));
     juce::Path track; track.addCentredArc (cx, cy, ra, ra, 0.f, a0, a1, true);
     g.setColour (juce::Colours::white.withAlpha (0.16f)); g.strokePath (track, juce::PathStrokeType (th, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    {   // medidor de nivel de entrada alrededor del mando THR (linea fina, de minimo a maximo del recorrido): lo pone el editor en la propiedad "meter" (0..1; <0 = sin medidor)
+        const float mv = (float) (double) sl.getProperties().getWithDefault ("meter", -1.0);
+        if (mv > 0.002f && sl.isEnabled())
+        {
+            const float rm = ra - th * 1.05f; juce::Path mp; mp.addCentredArc (cx, cy, rm, rm, 0.f, a0, a0 + juce::jmin (1.f, mv) * (a1 - a0), true);
+            g.setColour (meterCol.withAlpha (0.95f)); g.strokePath (mp, juce::PathStrokeType (juce::jmax (1.2f, r * 0.06f), juce::PathStrokeType::curved, juce::PathStrokeType::butt));
+        }
+    }
     const float ang = a0 + pos * (a1 - a0);
     const bool bipolar = sl.getMinimum() < 0.0 && sl.getMaximum() > 0.0;
     const float aStart = bipolar ? a0 + (float) sl.valueToProportionOfLength (0.0) * (a1 - a0) : a0;
@@ -1576,6 +1591,7 @@ float TitQEditor::fMaxView() const
 }
 void TitQEditor::reloadColours()
 {
+    { const auto tm = TitQProcessor::settingStr ("thrmeter", ""); laf.meterCol = tm.isNotEmpty() ? juce::Colour::fromString (tm) : juce::Colours::white; }
     {   // colores del analizador: despues de ecualizar / antes de ecualizar / sidechain externo
         const auto p = TitQProcessor::settingStr ("anapost", ""), q = TitQProcessor::settingStr ("anapre", ""), c = TitQProcessor::settingStr ("anasc", "");
         anaPostFill = p.isNotEmpty() ? juce::Colour::fromString (p) : kPink;  anaPostLine = p.isNotEmpty() ? juce::Colour::fromString (p) : kPink2;
@@ -1945,6 +1961,22 @@ void TitQEditor::timerCallback()
         for (int i = 0; i <= steps; ++i) totalDb[(size_t) i] += proc.spReductionDb (stepFreq[(size_t) i]);
         if (proc.spRunning()) curveDirty = true;
     }
+
+    {   // medidor del THR: nivel que ve la banda seleccionada (Dynamic: su detector con su frecuencia y Q; SP: su zona), en la escala del propio mando
+        auto setMeter = [this] (int ki, double db, bool on)
+        {
+            auto& sl = knobs[(size_t) ki].s;
+            const double p = on ? sl.valueToProportionOfLength (juce::jlimit (sl.getMinimum(), sl.getMaximum(), db)) : -1.0;
+            const double old = (double) sl.getProperties().getWithDefault ("meter", -1.0);
+            if (std::abs (p - old) > 0.004 || ((p < 0.0) != (old < 0.0))) { sl.getProperties().set ("meter", p); sl.repaint(); }
+        };
+        const bool used = isBandUsed (selected);
+        const bool dOn = used && proc.apvts.getRawParameterValue (pid (selected, "dyn"))->load() > 0.5f && isBandOn (selected);
+        const bool sOn = used && proc.apvts.getRawParameterValue (pid (selected, "sp"))->load() > 0.5f && isBandOn (selected);
+        setMeter (kThr,   dOn ? (double) proc.dynLevelDb[(size_t) selected].load() : -200.0, dOn);
+        setMeter (kSpThr, sOn ? (double) proc.spLevelDb (selected) : -200.0, sOn);
+    }
+
 
     // analizador FFT a 30 Hz con suavizado (sube rápido, baja más despacio)
     ++tick;

@@ -90,7 +90,7 @@ void TitCompProcessor::prepareToPlay (double sampleRate, int)
     dryPos = 0; lastGmix = 1.f;
     lsnBuf.assign (4096, 0.f);
     lastOutGain = juce::Decibels::decibelsToGain (P (apvts, "out"));
-    lastAutoGain = 1.f; agIn = agOut = agDb = 0.0;
+    lastAutoGain = 1.f; agIn = agInPre = agOut = agDb = 0.0; lastInGain = 1.f;
     for (auto& pg : bands) for (auto& b : pg) { b.eq.reset(); b.wasOn = false; b.lastFs = 0.0; }
     lastLatency = -1;
     setOversampling ((int) std::lround (P (apvts, "os")));
@@ -330,6 +330,18 @@ void TitCompProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     juce::AudioBuffer<float> ext;
     if (extAvailable) ext = getBusBuffer (buffer, true, 1);
 
+    {   // Input general (-20 ... +20 dB, 0 = sin cambio): entra a todo el plugin (medidores, analizador, compresor y la entrada del Mix general; con Mix 0 tambien se oye, como un fader de entrada)
+        {   // el Autogain escucha la entrada ANTES del Input: asi iguala la salida al nivel original (compresion e Input incluidos)
+            double pre = 0.0; for (int ch = 0; ch < numCh; ++ch) { const double r = (double) main.getRMSLevel (ch, 0, total); pre += r * r; }
+            pre /= (double) numCh; const double a0 = std::exp (-(double) total / (currentSampleRate.load() * 2.0));
+            agInPre = a0 * agInPre + (1.0 - a0) * pre;
+        }
+        const float gi = juce::Decibels::decibelsToGain (P (apvts, "gin"));
+        if (std::abs (gi - 1.f) > 1.0e-6f || std::abs (lastInGain - 1.f) > 1.0e-6f)
+            main.applyGainRamp (0, total, lastInGain, gi);
+        lastInGain = gi;
+    }
+
     {
         float pk = 0.f;
         for (int ch = 0; ch < numCh; ++ch) pk = std::max (pk, main.getMagnitude (ch, 0, total));
@@ -436,7 +448,7 @@ void TitCompProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         outMs /= (double) numCh;
         agOut = aSm * agOut + (1.0 - aSm) * outMs;
         const bool agOn = P (apvts, "autogain") > 0.5f;
-        const double target = (agOn && agIn > 1.0e-8 && agOut > 1.0e-10) ? std::clamp (10.0 * std::log10 (agIn / agOut), -24.0, 24.0) : 0.0;
+        const double target = (agOn && agInPre > 1.0e-8 && agOut > 1.0e-10) ? std::clamp (10.0 * std::log10 (agInPre / agOut), -24.0, 24.0) : 0.0;
         agDb += (target - agDb) * (1.0 - std::exp (-(double) total / (fsHost * 0.3)));
         if (! agOn && std::abs (agDb) < 0.01) agDb = 0.0;
         const float ag1 = juce::Decibels::decibelsToGain ((float) agDb);

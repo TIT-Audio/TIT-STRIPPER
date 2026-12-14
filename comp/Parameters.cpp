@@ -110,6 +110,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
 
     for (const char* id : { "lsn_l", "lsn_r", "lsn_m", "lsn_s" })   // escucha de cada pagina del EQ (L, R, M, S): solo una a la vez (la interfaz apaga las demas)
         layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { id, 1 }, juce::String ("Listen ") + juce::String (id).getLastCharacters (1).toUpperCase(), false));
+    layout.add (makeFloat ("gin", "Input", -20.f, 20.f, 0.f, 0.f, "dB", 3, 0.1f));   // ganancia de entrada general: 0 al centro, -20 ... +20 dB (antes del compresor)
     layout.add (makeFloat ("gmix", "Mix", 0.f, 100.f, 100.f, 0.f, "%", 3, 1.f));   // Mix general: 0 = senal sin procesar, 100 = solo procesada
 
     // ---- EQ del sidechain: 10 bandas por pagina (ST, L, R, M, S), inicio limpio ----
