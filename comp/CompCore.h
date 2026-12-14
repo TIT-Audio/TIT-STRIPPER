@@ -267,7 +267,8 @@ inline double colorPre (const Settings& s, double x) noexcept
     switch (s.mode)
     {
         case VARI: return x + 0.009 * s.colA * x * x - 0.113 * s.colA * s.colA * x * x * x;   // polinomio estático de la célula de ganancia (independiente de la frecuencia); medido con Input Gain 0 y ~10: a 0 dBFS con Input Gain 0 el 2º armónico da -47 dB y el 3º -30 dB
-        case FET:  return x + 0.012 * x * x;                                                  // 2º armónico referido a la entrada (-43.5 dB a 0 dBFS comprimiendo, medido con el 1176 FET)
+        case FET:  return x + std::clamp (0.0027 + 0.000565 * (40.0 - s.fin), 0.0027, 0.02) * x * x;   // 2o armonico del FET segun el Input (medido: 0.0027 / 0.014 / 0.02 con Input ~40 / ~20 / ~3); antes 0.012 fijo
+        //                                                 // 2º armónico referido a la entrada (-43.5 dB a 0 dBFS comprimiendo, medido con el 1176 FET)
         case FETB: return x + 0.0028 * x * x;                                                // 2o armonico de FET B medido (a 1 kHz -54 dB a 0 dBFS; cae mas despacio que x^2 por la parte de salida); los graves salen de la modulacion (PluginProcessor)
         default:   return x;
     }
@@ -539,7 +540,7 @@ inline Coefs makeCoefs (const Settings& s, double fs) noexcept
     }
     if (s.mode == AP)
     {   // API-2500 medido (umbral -15, ratio 4): mando 0.03/0.1/0.3/1/3/10/30 ms -> constante 1.4/2/4/10/22/30/55 ms
-        static const double ax[] = { 0.03, 0.1, 0.3, 1.0, 3.0, 10.0, 30.0 }, ay[] = { 1.4, 2.0, 4.0, 10.0, 17.0, 30.0, 55.0 };   // el valor de 3 ms se ajusto con un salto a -6 dBFS (antes 22)
+        static const double ax[] = { 0.03, 0.1, 0.3, 1.0, 3.0, 10.0, 30.0 }, ay[] = { 1.3, 1.6, 4.0, 10.0, 17.0, 30.0, 55.0 };   // el valor de 3 ms se ajusto con un salto a -6 dBFS (antes 22)
         atkMs = logTable (std::clamp (s.attackMs, 0.03, 30.0), ax, ay, 7);
         if (s.apOld) atkMs *= (s.apRatio <= 2.0 ? 0.75 : (s.apRatio >= 4.0 ? 0.45 : 0.45 + 0.30 * std::log (4.0 / s.apRatio) / std::log (2.0)));   // Type old: el ataque llega a su valor final ~2 veces mas deprisa (medido con ataque 0.1 y 3 ms)
     }

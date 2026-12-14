@@ -83,7 +83,7 @@ void TitCompProcessor::prepareToPlay (double sampleRate, int)
     delayPos = 0;
     for (auto& b : bal) b.reset();
     for (auto& c : colorTimbre) c.reset();
-    det = { 0.0, 0.0 }; slRip = { 0.0, 0.0 }; opRip = { 0.0, 0.0 }; opRip2 = { 0.0, 0.0 }; xLp = { 0.0, 0.0 };
+    det = { 0.0, 0.0 }; slRip = { 0.0, 0.0 }; opRip = { 0.0, 0.0 }; opRip2 = { 0.0, 0.0 }; opRipS = { 0.0, 0.0 }; xLp = { 0.0, 0.0 };
     for (auto& pe : peakEst) pe.reset();
     scBuf.setSize (2, kChunk);
     lastOutGain = juce::Decibels::decibelsToGain (P (apvts, "out"));
@@ -176,7 +176,9 @@ void TitCompProcessor::processCore (juce::dsp::AudioBlock<float>& m, juce::dsp::
     const double aDA = std::exp (-1.0 / (dt.atkMs * 0.001 * osFs));
     const double aDR = std::exp (-1.0 / (dt.relMs * 0.001 * osFs));
     const Coefs cc = makeCoefs (s, osFs);
-    const double opRipA = std::exp (-1.0 / ((s.mode == VCA ? 1.0e-3 : s.mode == AP ? 1.5e-3 : (s.mode == FET || s.mode == FETB) ? 0.42e-3 : 0.3e-3) * osFs));
+    const double opRipA = std::exp (-1.0 / ((s.mode == VCA ? 8.0e-3 : s.mode == AP ? 1.5e-3 : (s.mode == FET || s.mode == FETB) ? 0.42e-3 : 0.3e-3) * osFs));
+    const double opRipS_A = std::exp (-1.0 / (0.2 * osFs));
+    const double vcaRipK = 0.0428 / (std::max (s.releaseMs, 1.0) * 0.001 + 0.144);   // VCA: el 3er armonico del SSL G baja con el release (100 Hz, 0 dBFS: -28/-31/-43 dB con 0.1/0.3/1.2 s) y sube con la reduccion
     const double opRipK = s.mode == VCA ? 0.15 : s.mode == AP ? 0.02 : (s.mode == FET || s.mode == FETB) ? 0.033 : 0.031;
     const double xLpA = std::exp (-1.0 / (1.0e-3 * osFs));
     const double xLpB = std::exp (-2.0 * 3.14159265358979 * 61.4 / osFs);
@@ -221,6 +223,12 @@ void TitCompProcessor::processCore (juce::dsp::AudioBlock<float>& m, juce::dsp::
                 opRip[(size_t) ch] = opRipA * opRip[(size_t) ch] + (1.0 - opRipA) * px * px * asym;
                 double rp = opRip[(size_t) ch];
                 if (s.mode == AP) { opRip2[(size_t) ch] = opRipA * opRip2[(size_t) ch] + (1.0 - opRipA) * rp; rp = opRip2[(size_t) ch]; }   // API: filtro de 2 polos (3er armonico cae ~40 dB de 100 Hz a 1 kHz)
+                if (s.mode == VCA)
+                {   // modulacion proporcional a la reduccion (medido a varios attack/release): detector rapido (8 ms) frente a su media lenta (0.2 s)
+                    opRipS[(size_t) ch] = opRipS_A * opRipS[(size_t) ch] + (1.0 - opRipS_A) * px * px;
+                    e += vcaRipK * e * (rp / (opRipS[(size_t) ch] + 1.0e-9) - 1.0);
+                }
+                else
                 e += opRipK * (s.mode == VCA ? std::pow (opRip[(size_t) ch] / 0.063 + 1.0e-9, 0.2) : 1.0) * (gainReductionDb (10.0 * std::log10 (rp + 1.0e-12) + dt.offsetDb, s) - e);
             }
             grLast = std::max (grLast, e); grBoost = std::max (grBoost, -e);
