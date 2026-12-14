@@ -149,6 +149,8 @@ private:
     juce::String abState[2]; int abCur = 0;
 
     titspec::StereoSpectrum specPre, specPost, specSc; double specFs = 0;
+    juce::Colour anaCol { 0xffff2e9a }; bool anaCustom = false; int anaAlphaPct = 65;   // color y opacidad del analizador (menu de ajustes, como TIT METER)
+    void saveViewCfg();
     bool specFft = true;                         // FFT (curva) o barritas (RTA), como en TIT METER; se recuerda entre sesiones
     juce::TextButton specModeBtn { "FFT" };
     int tick = 0;

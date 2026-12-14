@@ -1793,6 +1793,7 @@ void TitQEditor::timerCallback()
     }
     if (holdBand >= 0 && hoverNode < 0 && editKnob < 0 && juce::Time::getMillisecondCounter() >= holdUntil)
     { holdBand = -1; repaint (displayArea().toNearestInt().expanded (4)); }
+    if (curveDirty) ++curveVer;   // la capa de curvas en cache se rehace solo cuando algo ha cambiado
     if (++histTick >= 6) { histTick = 0; proc.historyPoll(); }
     undoBtn.setEnabled (proc.canUndo()); redoBtn.setEnabled (proc.canRedo());
     { const juce::String t = proc.abSlot() == 0 ? "A" : "B", c = proc.abSlot() == 0 ? "A>B" : "B>A";
@@ -1858,7 +1859,8 @@ void TitQEditor::timerCallback()
     osBox.setEnabled (! linear);
     lpqBox.setEnabled (linear);
 
-    {   // curvas de las bandas: se rediseñan y se evaluan solo cuando cambia algo (antes se hacia en cada fotograma para las 32)
+    if ((tick & 1) == 0 || cacheSteps < 2)
+    {   // curvas de las bandas: se rediseñan y se evaluan solo cuando cambia algo (a 30 Hz: no hace falta mas) (antes se hacia en cada fotograma para las 32)
         const auto disp = displayArea();
         // con una Q alta (picos estrechos) la rejilla de 1 muestra cada 3 px se salta la punta y el filo sale torcido / parpadea: se evalua a 1 muestra por pixel
         bool narrowPeak = false;
@@ -1924,18 +1926,18 @@ void TitQEditor::timerCallback()
 
     // analizador FFT a 30 Hz con suavizado (sube rápido, baja más despacio)
     ++tick;
-    const bool specTick = (tick & 1) == 0;                       // el espectro se actualiza a 30 Hz (como TIT METER); las curvas y el ratón, a 60 Hz
+    const bool specTick = (tick % 3) == 0;                       // el espectro se actualiza a 30 Hz (como TIT METER); las curvas y el ratón, a 60 Hz
     if (specTick && meterOn)
     {
         const double sr = proc.currentSampleRate.load();
         if (sr != specFs) { specFs = sr; specPre.prepare (sr); specPost.prepare (sr); specSc.prepare (sr); }
         const bool preOn = proc.specViewMode.load() == 0, scOn = proc.specScOn.load() && proc.extScActive.load();
-        specPre.feed (proc.analyzerPre);  specPre.update (17.f / 30.f);     // misma caida que TIT METER con Release 1000 ms (17 dB/s); se alimenta siempre (la curva de la banda dinamica usa specPre)
-        specPost.feed (proc.analyzerPost); specPost.update (17.f / 30.f);
+        specPre.feed (proc.analyzerPre);  specPre.update (17.f / 20.f);     // misma caida que TIT METER con Release 1000 ms (17 dB/s); se alimenta siempre (la curva de la banda dinamica usa specPre)
+        specPost.feed (proc.analyzerPost); specPost.update (17.f / 20.f);
         spLinePre.clear(); spFillPre.clear(); spLinePost.clear(); spFillPost.clear(); spLineSc.clear(); spFillSc.clear();
         if (preOn) buildSpectrumPaths (specPre, spLinePre, spFillPre);
         buildSpectrumPaths (specPost, spLinePost, spFillPost);
-        if (scOn) { specSc.feed (proc.analyzerSc); specSc.update (17.f / 30.f); buildSpectrumPaths (specSc, spLineSc, spFillSc); }
+        if (scOn) { specSc.feed (proc.analyzerSc); specSc.update (17.f / 20.f); buildSpectrumPaths (specSc, spLineSc, spFillSc); }
     }
 
     if (! meterOn && specTick && ! spLinePost.isEmpty()) { spLinePre.clear(); spFillPre.clear(); spLinePost.clear(); spFillPost.clear(); spLineSc.clear(); spFillSc.clear(); }
@@ -1943,8 +1945,8 @@ void TitQEditor::timerCallback()
         edgeGrow (std::abs (proc.apvts.getRawParameterValue (pid (dragBand, "gain"))->load()) >= (float) gScale - 0.05f);
     else if (dragBand < 0 && dragRangeBand < 0) edgeSince = 0;
     if ((tick % 6) == 0) edgeShrink();
-    if ((tick % 60) == 0) reloadColours();   // recoge los cambios de colores hechos en Settings
-    updateEnabledStates();
+    if ((tick % 60) == 0) { reloadColours(); ++colVer; }   // recoge los cambios de colores hechos en Settings
+    if ((tick & 3) == 0) updateEnabledStates();   // no hace falta recolocar todo el panel 60 veces por segundo
     if (specTick || curveDirty || isMouseButtonDownAnywhere())
         repaint (displayArea().toNearestInt().expanded (24));
     curveDirty = false;
@@ -2852,6 +2854,20 @@ void TitQEditor::paint (juce::Graphics& g)
         }
     }
 
+    // CAPA DE CURVAS EN CACHE: las curvas de las bandas, sombras y la curva total solo se vuelven a dibujar cuando cambian (parametros, seleccion, escala...);
+    // mientras solo se mueve el espectro se reutiliza esta imagen (asi el equipo necesita mucha menos CPU y la interfaz va fluida)
+    const auto dispI = disp.toNearestInt();
+    const bool layerStale = curveLayer.isNull() || curveLayer.getWidth() != dispI.getWidth() || curveLayer.getHeight() != dispI.getHeight()
+                            || layerVer != curveVer || layerRange != dbRange() || layerSel != selected || layerMulti != multiSel || layerDrag != dragSpBand
+                            || layerScale != scale || layerCol != colVer || layerX != dispI.getX() || layerY != dispI.getY();
+    if (layerStale)
+    {
+        layerVer = curveVer; layerRange = dbRange(); layerSel = selected; layerMulti = multiSel; layerDrag = dragSpBand; layerScale = scale; layerCol = colVer; layerX = dispI.getX(); layerY = dispI.getY();
+        curveLayer = juce::Image (juce::Image::ARGB, juce::jmax (1, dispI.getWidth()), juce::jmax (1, dispI.getHeight()), true);
+        juce::Graphics lg (curveLayer);
+        lg.setOrigin (-dispI.getX(), -dispI.getY());
+        auto drawCurves = [&] (juce::Graphics& g)
+        {
     // curva total EN VIVO + curva "fantasma" con la dinámica en reposo (evaluadas a la frecuencia de muestreo real del filtrado)
     juce::Path curve, ghost;
     bool anyDyn = false;
@@ -2860,14 +2876,18 @@ void TitQEditor::paint (juce::Graphics& g)
     const int steps = cacheSteps;
     const bool haveCache = steps >= 2 && (int) totalDb.size() == steps + 1;
     if (haveCache)
+    {   // reduccion de vertices: en los tramos casi planos no hace falta un punto por pixel (el trazo con grosor y esquinas redondeadas es lo que mas cuesta dibujar)
+        float lyC = 0.f, lyG = 0.f; int liC = 0, liG = 0;
         for (int i = 0; i <= steps; ++i)
         {
             const float x = disp.getX() + disp.getWidth() * (float) i / (float) steps;
             const float y  = dbToY (totalDb[(size_t) i]);
             const float yG = dbToY (totalGhostDb[(size_t) i]);
-            if (i == 0) { curve.startNewSubPath (x, y); ghost.startNewSubPath (x, yG); }
-            else        { curve.lineTo (x, y);          ghost.lineTo (x, yG); }
+            if (i == 0) { curve.startNewSubPath (x, y); ghost.startNewSubPath (x, yG); lyC = y; lyG = yG; continue; }
+            if (i == steps || std::abs (y - lyC) >= 0.35f || i - liC >= 12)  { curve.lineTo (x, y);  lyC = y;  liC = i; }
+            if (i == steps || std::abs (yG - lyG) >= 0.35f || i - liG >= 12) { ghost.lineTo (x, yG); lyG = yG; liG = i; }
         }
+    }
     // relleno translúcido de cada banda (su propia curva contra la línea de 0 dB), con el color de la banda
     {
         juce::Graphics::ScopedSaveState ss (g);
@@ -2918,7 +2938,7 @@ void TitQEditor::paint (juce::Graphics& g)
             ys0.push_back (dbToY (magGhost[(size_t) b][(size_t) i]));
             ys1.push_back (dbToY (magFull[(size_t) b][(size_t) i]));
         }
-        for (size_t i = 0; i < xs.size(); ++i) { if (i == 0) { sh.startNewSubPath (xs[i], ys0[i]); edge.startNewSubPath (xs[i], ys1[i]); } else { sh.lineTo (xs[i], ys0[i]); edge.lineTo (xs[i], ys1[i]); } }
+        for (size_t i = 0; i < xs.size(); ++i) { if (i == 0) { sh.startNewSubPath (xs[i], ys0[i]); edge.startNewSubPath (xs[i], ys1[i]); } else if (i + 1 < xs.size() && std::abs (ys0[i] - ys0[i - 1]) < 0.15f && std::abs (ys1[i] - ys1[i - 1]) < 0.15f && (i % 8) != 0) continue; else { sh.lineTo (xs[i], ys0[i]); edge.lineTo (xs[i], ys1[i]); } }
         for (size_t i = xs.size(); i-- > 0;) sh.lineTo (xs[i], ys1[i]);
         sh.closeSubPath();
         const auto col = dynShadowColour (b);
@@ -2981,9 +3001,14 @@ void TitQEditor::paint (juce::Graphics& g)
         g.strokePath (ghost, juce::PathStrokeType (1.2f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
     g.setColour (kPink.withAlpha (0.25f));
-    g.strokePath (curve, juce::PathStrokeType (7.f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.strokePath (curve, juce::PathStrokeType (7.f * s, juce::PathStrokeType::beveled, juce::PathStrokeType::butt));   // brillo suave: esquinas simples (mucho mas barato)
     g.setColour (kPink2);
     g.strokePath (curve, juce::PathStrokeType (2.2f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+        };
+        drawCurves (lg);
+    }
+    g.drawImageAt (curveLayer, dispI.getX(), dispI.getY());
 
     // circulito de creacion: aparece sobre la curva al pasar el ratón; ahí se crea la banda con un clic (fuera de la curva, arrastrar dibuja el recuadro de selección)
     if (hoverOn && dragBand < 0 && dragRangeBand < 0 && ! marqueeActive)

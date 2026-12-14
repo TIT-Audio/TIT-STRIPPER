@@ -154,6 +154,7 @@ private:
     static constexpr int kLaRing = 8192;
     std::array<std::array<float, kLaRing>, 2> laRing {};
     int laWrite = 0, laCur = 0;
+    int laQuiet = 0; bool laReportPending = false;   // aviso de latencia al host con debounce
     std::atomic<int> laLatency { 0 };
     std::atomic<float> *laParam = nullptr, *widthParam = nullptr;
     float lastWidth = 1.f;

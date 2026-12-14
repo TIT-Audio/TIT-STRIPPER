@@ -221,6 +221,11 @@ TitCompEditor::TitCompEditor (TitCompProcessor& p) : AudioProcessorEditor (&p), 
         const auto vt = vf.existsAsFile() ? vf.loadFileAsString() : juce::String();
         proc.specViewMode.store (vt.contains ("pre=1") ? 0 : 1);
         proc.specScOn.store (vt.contains ("sc=1"));
+        for (auto& l : juce::StringArray::fromLines (vt))
+        {
+            if (l.startsWith ("col="))   { anaCol = juce::Colour ((juce::uint32) l.substring (4).getHexValue64()).withAlpha ((juce::uint8) 255); anaCustom = true; }
+            if (l.startsWith ("alpha=")) anaAlphaPct = juce::jlimit (5, 100, l.substring (6).getIntValue());
+        }
     }
     startTimerHz (60);
 }
@@ -993,8 +998,9 @@ void TitCompEditor::paint (juce::Graphics& g)
             g.setColour (juce::Colour (0xff4fc3ff).withAlpha (0.10f)); g.fillPath (fillSc);
             g.setColour (juce::Colour (0xff4fc3ff).withAlpha (0.8f)); g.strokePath (lineSc, juce::PathStrokeType (1.2f * s));
         }
-        g.setColour (kPink.withAlpha (0.16f)); g.fillPath (fillPost);
-        g.setColour (kPink2.withAlpha (0.55f)); g.strokePath (linePost, juce::PathStrokeType (1.2f * s));
+        {   const float k = (float) anaAlphaPct / 40.f;   // 40 % = el aspecto antiguo, mas tenue; el valor por defecto es 65 %
+            g.setColour ((anaCustom ? anaCol : kPink).withAlpha (juce::jmin (1.f, 0.16f * k))); g.fillPath (fillPost);
+            g.setColour ((anaCustom ? anaCol : kPink2).withAlpha (juce::jmin (1.f, 0.55f * k))); g.strokePath (linePost, juce::PathStrokeType (1.2f * s)); }
     }
 
     static const float kCompact[] = { 20.f, 50.f, 100.f, 200.f, 500.f, 1000.f, 2000.f, 5000.f, 10000.f, 20000.f };
@@ -1021,7 +1027,8 @@ void TitCompEditor::paint (juce::Graphics& g)
     for (int db = -50; db <= 0; db += 5)
     {
         const float y = disp.getBottom() - disp.getHeight() * (float) (db + 50) / 50.f;
-        g.drawText (juce::String (db), (int) disp.getX() + 2, juce::jlimit ((int) disp.getY() + 1, (int) (disp.getBottom() - 30.f * s), (int) y - 7), 30, 14, juce::Justification::left);
+        if ((int) y - 7 > (int) (disp.getBottom() - 30.f * s)) continue;   // las que no caben no se apilan en el borde: la ultima visible es la de mas abajo que cabe
+        g.drawText (juce::String (db), (int) disp.getX() + 2, juce::jmax ((int) disp.getY() + 1, (int) y - 7), 30, 14, juce::Justification::left);
     }
     g.setFont (10.f * s);
     g.setColour (juce::Colours::white.withAlpha (0.6f));
@@ -1171,6 +1178,15 @@ void TitCompEditor::showPresetMenu()
     m.addSeparator();
     m.addItem (32, tr ("Analizador: ver tambien la senal de antes de comprimir", "Analyzer: also show the signal before compression"), true, proc.specViewMode.load() == 0);
     m.addItem (33, tr ("Analizador: ver el sidechain externo", "Analyzer: show the external sidechain"), true, proc.specScOn.load());
+    {   static const struct { const char* n; const char* en; juce::uint32 c; } cols[8] = {
+            { "Rosa (por defecto)", "Pink (default)", 0xffff2e9a }, { "Azul", "Blue", 0xff3aa0ff }, { "Verde", "Green", 0xff39d98a }, { "Amarillo", "Yellow", 0xffffd23f },
+            { "Naranja", "Orange", 0xffff8c42 }, { "Rojo", "Red", 0xffff4d4d }, { "Violeta", "Violet", 0xffa678ff }, { "Blanco", "White", 0xffffffff } };
+        juce::PopupMenu col;
+        {   juce::PopupMenu s; for (int i = 0; i < 8; ++i) s.addColouredItem (40 + i, tr (cols[i].n, cols[i].en), juce::Colour (cols[i].c), true, i == 0 ? ! anaCustom : (anaCustom && anaCol.getARGB() == juce::Colour (cols[i].c).getARGB()));
+            s.addItem (48, tr ("Otro color...", "Other colour...")); col.addSubMenu (tr ("Color del analizador", "Analyzer colour"), s); }
+        {   juce::PopupMenu s; for (int i = 0; i < 6; ++i) { static const int pc[6] = { 15, 25, 40, 65, 85, 100 }; s.addItem (60 + i, juce::String (pc[i]) + " %" + (pc[i] == 65 ? tr ("  (por defecto)", "  (default)") : ""), true, anaAlphaPct == pc[i]); }
+            s.addItem (66, tr ("Ajustar con deslizador...", "Adjust with slider...")); col.addSubMenu (tr ("Opacidad del analizador", "Analyzer opacity"), s); }
+        m.addSubMenu (tr ("Colores y opacidad", "Colours and opacity"), col); }
     {   juce::PopupMenu an; an.addItem (30, "FFT (curva)", true, specFft); an.addItem (31, "RTA (barritas)", true, ! specFft);
         m.addSubMenu (tr ("Analizador (se recuerda al abrir)", "Analyzer (remembered on open)"), an); }
     {   juce::PopupMenu rg; for (int v = 3; v <= 12; ++v) rg.addItem (100 + v, juce::String (v) + " dB", true, dbBox.getSelectedId() == v - 2);
@@ -1182,13 +1198,45 @@ void TitCompEditor::showPresetMenu()
         if (safe == nullptr || r == 0) return;
         if (r == 3) { presetDir().createDirectory(); presetDir().revealToUser(); return; }
         if (r == 6 || r == 7) { titlang::setEn (r == 7); if (safe != nullptr) safe->repaint(); return; }
+        if (r >= 40 && r < 48)
+        {
+            static const juce::uint32 cc[8] = { 0xffff2e9a, 0xff3aa0ff, 0xff39d98a, 0xffffd23f, 0xffff8c42, 0xffff4d4d, 0xffa678ff, 0xffffffff };
+            safe->anaCustom = r != 40; safe->anaCol = juce::Colour (cc[r - 40]); safe->saveViewCfg(); safe->repaint(); return;
+        }
+        if (r >= 60 && r < 66) { static const int pc[6] = { 15, 25, 40, 65, 85, 100 }; safe->anaAlphaPct = pc[r - 60]; safe->saveViewCfg(); safe->repaint(); return; }
+        if (r == 48 || r == 66)
+        {
+            struct Box : public juce::Component, private juce::ChangeListener
+            {
+                Box (juce::Colour c, std::function<void (juce::Colour)> cb) : sel (juce::ColourSelector::showColourspace | juce::ColourSelector::showSliders, 4, 4), onPick (std::move (cb))
+                { sel.setCurrentColour (c, juce::dontSendNotification); sel.addChangeListener (this); addAndMakeVisible (sel); setSize (260, 280); }
+                ~Box() override { sel.removeChangeListener (this); }
+                void resized() override { sel.setBounds (getLocalBounds()); }
+                void changeListenerCallback (juce::ChangeBroadcaster*) override { onPick (sel.getCurrentColour().withAlpha ((juce::uint8) 255)); }
+                juce::ColourSelector sel; std::function<void (juce::Colour)> onPick;
+            };
+            struct Sl : public juce::Component
+            {
+                Sl (int pct, std::function<void (int)> cb) : onChange (std::move (cb))
+                {
+                    lab.setText (tr ("Opacidad del analizador (%)", "Analyzer opacity (%)"), juce::dontSendNotification); lab.setJustificationType (juce::Justification::centred); addAndMakeVisible (lab);
+                    sl.setSliderStyle (juce::Slider::LinearHorizontal); sl.setTextBoxStyle (juce::Slider::TextBoxRight, false, 48, 22); sl.setRange (5.0, 100.0, 1.0); sl.setValue (pct, juce::dontSendNotification);
+                    sl.onValueChange = [this] { onChange ((int) sl.getValue()); }; addAndMakeVisible (sl); setSize (280, 70);
+                }
+                void resized() override { auto b = getLocalBounds().reduced (10, 8); lab.setBounds (b.removeFromTop (20)); sl.setBounds (b.removeFromTop (30)); }
+                juce::Label lab; juce::Slider sl; std::function<void (int)> onChange;
+            };
+            if (r == 48)
+                juce::CallOutBox::launchAsynchronously (std::make_unique<Box> (safe->anaCol, [safe] (juce::Colour c) { if (safe != nullptr) { safe->anaCol = c; safe->anaCustom = true; safe->saveViewCfg(); safe->repaint(); } }), safe->presetMenuBtn.getScreenBounds(), nullptr);
+            else
+                juce::CallOutBox::launchAsynchronously (std::make_unique<Sl> (safe->anaAlphaPct, [safe] (int v) { if (safe != nullptr) { safe->anaAlphaPct = v; safe->saveViewCfg(); safe->repaint(); } }), safe->presetMenuBtn.getScreenBounds(), nullptr);
+            return;
+        }
         if (r == 32 || r == 33)
         {
             if (r == 32) safe->proc.specViewMode.store (safe->proc.specViewMode.load() == 0 ? 1 : 0);
             else         safe->proc.specScOn.store (! safe->proc.specScOn.load());
-            const auto vf = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("TIT Audio").getChildFile ("TITCOMP_analyzer_view.txt");
-            vf.getParentDirectory().createDirectory();
-            vf.replaceWithText (juce::String (safe->proc.specViewMode.load() == 0 ? "pre=1" : "pre=0") + "\n" + (safe->proc.specScOn.load() ? "sc=1" : "sc=0") + "\n");
+            safe->saveViewCfg();
             safe->repaint(); return;
         }
         if (r == 30 || r == 31)
@@ -1219,6 +1267,16 @@ void TitCompEditor::showPresetMenu()
                     safe->proc.loadStateXml (*xml);
         });
     });
+}
+
+void TitCompEditor::saveViewCfg()
+{
+    const auto vf = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("TIT Audio").getChildFile ("TITCOMP_analyzer_view.txt");
+    vf.getParentDirectory().createDirectory();
+    juce::String t = juce::String (proc.specViewMode.load() == 0 ? "pre=1" : "pre=0") + "\n" + (proc.specScOn.load() ? "sc=1" : "sc=0") + "\n";
+    if (anaCustom) t << "col=" << juce::String::toHexString ((int) anaCol.getARGB()) << "\n";
+    t << "alpha=" << anaAlphaPct << "\n";
+    vf.replaceWithText (t);
 }
 
 void TitCompEditor::askSavePreset()

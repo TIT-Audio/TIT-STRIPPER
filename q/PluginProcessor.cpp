@@ -438,7 +438,17 @@ void TitQProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         analyzerSc.push (sc.getReadPointer (0), sc.getNumChannels() > 1 ? sc.getReadPointer (1) : sc.getReadPointer (0), total);
     {   // lookahead: si cambia, se vacía el retardo y se avisa del cambio de latencia
         const int laNew = juce::jlimit (0, kLaRing - 16, juce::roundToInt (laParam->load() * 0.001 * currentSampleRate.load()));
-        if (laNew != laCur) { laCur = laNew; for (auto& r : laRing) r.fill (0.f); laLatency.store (laNew); triggerAsyncUpdate(); }
+        if (laNew != laCur)
+        {   // el retardo sigue al mando al instante SIN vaciar el anillo (antes se vaciaba en cada paso y la musica se cortaba)
+            if (laCur == 0) for (auto& r : laRing) r.fill (0.f);   // solo al encender (el anillo no se escribia mientras estaba apagado)
+            laCur = laNew; laLatency.store (laNew);
+            laQuiet = 0; laReportPending = true;
+        }
+        if (laReportPending)
+        {   // y el host solo se entera cuando el valor lleva ~0,4 s quieto (avisar en cada paso de la ruleta hace que reinicie el audio)
+            laQuiet += total;
+            if (laQuiet >= (int) (0.4 * currentSampleRate.load())) { laReportPending = false; triggerAsyncUpdate(); }
+        }
     }
     {   // energía media de la entrada (para el autogain)
         double s = 0.0;
@@ -615,21 +625,44 @@ juce::AudioProcessorEditor* TitQProcessor::createEditor() { return new TitQEdito
 juce::File TitQProcessor::settingsFile()
 { return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("TIT Audio").getChildFile ("TITSTRIPPER_EQ.settings"); }
 
+// El archivo de ajustes se lee UNA vez y se guarda en memoria (se vuelve a leer como mucho cada 0,5 s para recoger cambios de otras instancias).
+// Antes cada consulta abria el archivo en disco: la interfaz lo hacia decenas de veces por segundo y por eso iba a trompicones.
+namespace
+{
+    juce::CriticalSection settingsLock;
+    juce::StringArray settingsLines;
+    juce::uint32 settingsLoadedAt = 0;
+    bool settingsLoaded = false;
+
+    void refreshSettings (bool force)
+    {
+        const auto now = juce::Time::getMillisecondCounter();
+        if (! force && settingsLoaded && now - settingsLoadedAt < 500u) return;
+        auto f = TitQProcessor::settingsFile();
+        settingsLines = f.existsAsFile() ? juce::StringArray::fromLines (f.loadFileAsString()) : juce::StringArray();
+        settingsLoaded = true; settingsLoadedAt = now;
+    }
+}
+
 juce::String TitQProcessor::settingStr (const juce::String& key, const juce::String& def)
 {
-    auto f = settingsFile(); if (! f.existsAsFile()) return def;
-    for (auto& l : juce::StringArray::fromLines (f.loadFileAsString()))
+    const juce::ScopedLock sl (settingsLock);
+    refreshSettings (false);
+    for (auto& l : settingsLines)
         if (l.upToFirstOccurrenceOf ("=", false, false).trim().equalsIgnoreCase (key)) return l.fromFirstOccurrenceOf ("=", false, false).trim();
     return def;
 }
 void TitQProcessor::setSettingStr (const juce::String& key, const juce::String& v)
 {
+    const juce::ScopedLock sl (settingsLock);
     auto f = settingsFile(); f.getParentDirectory().createDirectory();
+    refreshSettings (true);
     juce::StringArray out; bool done = false;
-    if (f.existsAsFile()) for (auto& l : juce::StringArray::fromLines (f.loadFileAsString()))
+    for (auto& l : settingsLines)
     { if (l.upToFirstOccurrenceOf ("=", false, false).trim().equalsIgnoreCase (key)) { out.add (key + " = " + v); done = true; } else if (l.isNotEmpty()) out.add (l); }
     if (! done) out.add (key + " = " + v);
     f.replaceWithText (out.joinIntoString ("\n") + "\n");
+    settingsLines = juce::StringArray::fromLines (out.joinIntoString ("\n")); settingsLoaded = true; settingsLoadedAt = juce::Time::getMillisecondCounter();
 }
 
 void TitQProcessor::getStateInformation (juce::MemoryBlock& dest)
