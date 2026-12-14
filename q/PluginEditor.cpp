@@ -1794,7 +1794,6 @@ void TitQEditor::timerCallback()
     }
     if (holdBand >= 0 && hoverNode < 0 && editKnob < 0 && juce::Time::getMillisecondCounter() >= holdUntil)
     { holdBand = -1; repaint (displayArea().toNearestInt().expanded (4)); }
-    if (curveDirty) ++curveVer;   // la capa de curvas en cache se rehace solo cuando algo ha cambiado
     if (++histTick >= 6) { histTick = 0; proc.historyPoll(); }
     undoBtn.setEnabled (proc.canUndo()); redoBtn.setEnabled (proc.canRedo());
     { const juce::String t = proc.abSlot() == 0 ? "A" : "B", c = proc.abSlot() == 0 ? "A>B" : "B>A";
@@ -1950,6 +1949,7 @@ void TitQEditor::timerCallback()
     if ((tick & 3) == 0) updateEnabledStates();   // no hace falta recolocar todo el panel 60 veces por segundo
     if (specTick || curveDirty || isMouseButtonDownAnywhere())
         repaint (displayArea().toNearestInt().expanded (24));
+    if (curveDirty) ++curveVer;   // la capa de curvas se rehace en este mismo fotograma
     curveDirty = false;
 }
 
