@@ -176,8 +176,8 @@ void TitCompProcessor::processCore (juce::dsp::AudioBlock<float>& m, juce::dsp::
     const double aDA = std::exp (-1.0 / (dt.atkMs * 0.001 * osFs));
     const double aDR = std::exp (-1.0 / (dt.relMs * 0.001 * osFs));
     const Coefs cc = makeCoefs (s, osFs);
-    const double opRipA = std::exp (-1.0 / ((s.mode == VCA ? 1.0e-3 : s.mode == AP ? 1.5e-3 : (s.mode == FET || s.mode == FETB) ? 1.0e-3 : 0.3e-3) * osFs));
-    const double opRipK = s.mode == VCA ? 0.15 : s.mode == AP ? 0.02 : (s.mode == FET || s.mode == FETB) ? 0.03 : 0.06;
+    const double opRipA = std::exp (-1.0 / ((s.mode == VCA ? 1.0e-3 : s.mode == AP ? 1.5e-3 : (s.mode == FET || s.mode == FETB) ? 0.42e-3 : 0.3e-3) * osFs));
+    const double opRipK = s.mode == VCA ? 0.15 : s.mode == AP ? 0.02 : (s.mode == FET || s.mode == FETB) ? 0.033 : 0.06;
     const double xLpA = std::exp (-1.0 / (1.0e-3 * osFs));
     const double xLpB = std::exp (-2.0 * 3.14159265358979 * 61.4 / osFs);
     const double slRipA = 1.0 - std::exp (-1.0 / (0.1e-3 * osFs));
@@ -216,7 +216,9 @@ void TitCompProcessor::processCore (juce::dsp::AudioBlock<float>& m, juce::dsp::
             if (s.mode == OPTO || s.mode == VCA || s.mode == AP || s.mode == FET || s.mode == FETB)
             {   // detector rapido que deja pasar parte de la reduccion instantanea (3er armonico al comprimir): OPTO 0.3 ms/6 % (-37 / -50 / -60 dB a 100 Hz / 1 kHz / 5 kHz), VCA 1 ms/15 % (-35 / -53 / -66 dB a nivel medio), AP 2 polos de 1.5 ms/2 % (-53 / -92 / -117 dB), FET/FET B 1 ms/3 % (-47 / -66 / -78 dB a 100 Hz / 1 kHz / 5 kHz)
                 const double px = (double) sc.getSample (ch, i);
-                opRip[(size_t) ch] = opRipA * opRip[(size_t) ch] + (1.0 - opRipA) * px * px;
+                // FET/FET B: detector rapido asimetrico (media onda): da los armonicos pares y los impares del original (100 Hz: -42/-47/-51/-54 dB para H2..H5 en FET B)
+                const double asym = (s.mode == FET || s.mode == FETB) ? std::max (0.0, 1.0 + 0.85 * (px > 0.0 ? 1.0 : -1.0)) : 1.0;
+                opRip[(size_t) ch] = opRipA * opRip[(size_t) ch] + (1.0 - opRipA) * px * px * asym;
                 double rp = opRip[(size_t) ch];
                 if (s.mode == AP) { opRip2[(size_t) ch] = opRipA * opRip2[(size_t) ch] + (1.0 - opRipA) * rp; rp = opRip2[(size_t) ch]; }   // API: filtro de 2 polos (3er armonico cae ~40 dB de 100 Hz a 1 kHz)
                 e += opRipK * (s.mode == VCA ? std::pow (opRip[(size_t) ch] / 0.063 + 1.0e-9, 0.2) : 1.0) * (gainReductionDb (10.0 * std::log10 (rp + 1.0e-12) + dt.offsetDb, s) - e);
@@ -236,7 +238,7 @@ void TitCompProcessor::processCore (juce::dsp::AudioBlock<float>& m, juce::dsp::
             if (s.mode == FETB)
             {   // 2o armonico de los graves de FET B (100 Hz: -40.5 dB, 14 dB mas que a 1 kHz): modulacion de ganancia con la senal filtrada (paso bajo ~61 Hz), normalizada por el nivel (medido en el original)
                 xLp[(size_t) ch] = xLpB * xLp[(size_t) ch] + (1.0 - xLpB) * (double) sc.getSample (ch, i);
-                if (s.color) cp *= 1.0 + 0.0232 * xLp[(size_t) ch] / std::max (std::sqrt (opRip[(size_t) ch]), 0.1);
+                // (el 2o armonico de graves ya sale del detector asimetrico)
             }
             const float delayed = (float) cp;
 

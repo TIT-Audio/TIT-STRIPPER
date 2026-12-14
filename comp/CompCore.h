@@ -268,7 +268,7 @@ inline double colorPre (const Settings& s, double x) noexcept
     {
         case VARI: return x + 0.009 * s.colA * x * x - 0.113 * s.colA * s.colA * x * x * x;   // polinomio estático de la célula de ganancia (independiente de la frecuencia); medido con Input Gain 0 y ~10: a 0 dBFS con Input Gain 0 el 2º armónico da -47 dB y el 3º -30 dB
         case FET:  return x + 0.012 * x * x;                                                  // 2º armónico referido a la entrada (-43.5 dB a 0 dBFS comprimiendo, medido con el 1176 FET)
-        case FETB: return x + 0.00162 * x * x;                                                // 2o armonico de FET B medido (a 1 kHz -54 dB a 0 dBFS; cae mas despacio que x^2 por la parte de salida); los graves salen de la modulacion (PluginProcessor)
+        case FETB: return x + 0.0028 * x * x;                                                // 2o armonico de FET B medido (a 1 kHz -54 dB a 0 dBFS; cae mas despacio que x^2 por la parte de salida); los graves salen de la modulacion (PluginProcessor)
         default:   return x;
     }
 }
