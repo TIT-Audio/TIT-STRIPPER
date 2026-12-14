@@ -157,7 +157,7 @@ private:
     juce::Colour dynShadowColour (int b) const;
     struct ColRange { double lo = 0, hi = 0; juce::Colour c; bool valid = false; } colRanges[6];
     int colMode = 0;                              // 0 = por banda, 1 = por rango de frecuencia
-    void reloadColours();
+    void reloadColours(); float slopeWheelAcc = 0.f; juce::Colour anaPostFill, anaPostLine, anaPreC, anaScC;
     juce::Colour bandColour (int b) const;
     double gScale = 12.0, gShown = 12.0;           // gScale = escala objetivo; gShown = la que se ve (se acerca suave, sin saltos)                        // escala de dB visible (±3..±30), como TIT MB
     void growScaleTo (double db);                // modo "crece sola": sube la escala al siguiente paso si hace falta
