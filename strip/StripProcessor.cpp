@@ -208,7 +208,15 @@ void StripProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         mixState[(size_t) m] = target;
         if (target > 0.f) latency += mods[(size_t) m]->getLatencySamples();
     }
-    if (latency != lastLatency) { lastLatency = latency; setLatencySamples (latency); }
+    // La latencia que se avisa al DAW cambia mover el Lookahead del Gate (cada paso la cambia). Avisar en cada paso hace que el DAW reinicie el audio y la musica se congela:
+    // solo se avisa cuando el valor lleva ~0.4 s sin cambiar (el retardo real del audio sigue el mando al momento)
+    if (lastLatency < 0 || latency == lastLatency) { if (lastLatency < 0) { lastLatency = latency; setLatencySamples (latency); } pendLat = latency; pendSamples = 0; }
+    else
+    {
+        if (latency != pendLat) { pendLat = latency; pendSamples = 0; }
+        pendSamples += n;
+        if (pendSamples >= (int) (0.4 * sampleRate)) { lastLatency = latency; setLatencySamples (latency); pendSamples = 0; }
+    }
 
     for (int c = 0; c < numMain; ++c) main.copyFrom (c, 0, view, c, 0, n);
 

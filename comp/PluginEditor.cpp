@@ -378,13 +378,13 @@ void TitCompEditor::applyModePreset (int mode)
     setParamGesture ("out", 0.f);
     if (prevMode == UP && mode != UP) setParamGesture ("range", 60.f);   // el Range de UPWARD (aumento maximo) no se arrastra a los otros modos
     if (mode == Clean || mode == DIG) { setParamGesture ("thr", -18.f); if (mode == DIG) { setParamGesture ("dknee", 6.f); setParamGesture ("ratio", 4.f); setParamGesture ("attack", 10.f); setParamGesture ("release", 120.f); } return; }
-    if (mode == VCA)  setParamGesture ("thr", -15.f);
+    if (mode == VCA)  setParamGesture ("thr", 15.f);
     if (mode == FET || mode == FETB) { setParamGesture ("fin", 12.f); setParamGesture ("fout", 29.f); }
     if (mode == OPTO) { setParamGesture ("pr", 40.f); setParamGesture ("gain", 26.f); }
     if (mode == MU) { setParamGesture ("mutrim", 0.f); setParamGesture ("muthr", 10.f); setParamGesture ("muatt", 3.f); setParamGesture ("murec", 3.f);
                       setParamGesture ("mumk", 0.f); setParamGesture ("mufilt", 0.f); setParamGesture ("mix", 100.f); setParamGesture ("link", 100.f); }
     if (mode == DXX) { setParamGesture ("thr", -8.7f); setParamGesture ("dxcomp", 4.f); setParamGesture ("mix", 100.f); }
-    if (mode == VARI) { setParamGesture ("vin", 18.f); setParamGesture ("vthr", 0.f); setParamGesture ("mix", 100.f); }
+    if (mode == VARI) { setParamGesture ("vin", 16.f); setParamGesture ("vthr", 0.f); setParamGesture ("mix", 100.f); }
     if (mode == UP) { setParamGesture ("thr", -40.f); setParamGesture ("range", 12.f); setParamGesture ("mix", 100.f); setParamGesture ("link", 100.f); }
     if (mode == AP) { setParamGesture ("apthr", 10.f); setParamGesture ("apratio", 4.f); setParamGesture ("apknee", 0.f); setParamGesture ("apthrust", 0.f); setParamGesture ("apold", 0.f); }
     if (mode == SL) { setParamGesture ("slthr", 10.f); setParamGesture ("slratio", 4.f); setParamGesture ("slfast", 0.f); }
@@ -395,6 +395,7 @@ void TitCompEditor::applyModePreset (int mode)
     setParamGesture ("release", (float) p.release);
     setParamGesture ("hold",    (float) p.hold);
     if (mode == AP) { setParamGesture ("attack", 30.f); setParamGesture ("release", 100.f); }   // arranque de AP TIT: Attack 30 ms, Release 0.1 s
+    if (mode == VCA) { setParamGesture ("attack", 30.f); setParamGesture ("release", 100.f); }   // arranque de VCA TIT: Attack 30 ms, Release 0.1 s
     if (mode == SL) setParamGesture ("release", 100.f);                                       // arranque de SL TIT: Release 0.1 s
 }
 
@@ -951,7 +952,9 @@ void TitCompEditor::buildSpectrumPaths (const titspec::StereoSpectrum& sp, juce:
 // ---------- dibujo ----------
 void TitCompEditor::paint (juce::Graphics& g)
 {
-    g.drawImage (background, getLocalBounds().toFloat(), juce::RectanglePlacement::fillDestination);
+    if (! embedded) g.drawImage (background, getLocalBounds().toFloat(), juce::RectanglePlacement::fillDestination);
+    g.setColour (juce::Colour (0xff10040b).withAlpha (0.72f));   // fondo oscuro tras el mando Mix para que se vea sobre la imagen
+    g.fillEllipse (eqMixKnob.getBounds().toFloat());
 
     const float s = (float) scale;
     const auto disp = displayArea();
@@ -1008,6 +1011,7 @@ void TitCompEditor::paint (juce::Graphics& g)
         const int y = (int) (disp.getBottom() - 15.f * s), h = (int) (13.f * s);
         if (f == 20000.f)      g.drawText (fmtFreq (f), (int) (x - w - 1.f * s), y, (int) w, h, juce::Justification::centredRight);
         else if (f == 21000.f) g.drawText (fmtFreq (f), (int) (x + 2.f * s), y, (int) w, h, juce::Justification::centredLeft);
+        else if (x - w * 0.5f < disp.getX() + 2.f * s) g.drawText (fmtFreq (f), (int) (disp.getX() + 3.f * s), y, (int) w, h, juce::Justification::centredLeft);   // el 20 queda dentro del grafico
         else                   g.drawText (fmtFreq (f), (int) (x - w * 0.5f), y, (int) w, h, juce::Justification::centred);
     }
 
@@ -1195,16 +1199,16 @@ void TitCompEditor::resized()
     scSrcBox.setBounds  (S (232), S (12), S (100), S (26));
     listenBtn.setBounds (S (336), S (12), S (80),  S (26));
     msBox.setBounds     (S (420), S (12), S (52),  S (26));
-    eqMixKnob.setBounds (S (476), S (3),  S (44),  S (44));
-    eqLsnBtn.setBounds  (S (524), S (12), S (56),  S (26));
-    presetBox.setBounds (S (584), S (12), S (56),  S (26));
-    savePresetBtn.setBounds (S (644), S (12), S (48), S (26));
-    presetMenuBtn.setBounds (S (696), S (12), S (36), S (26));
-    abBtn.setBounds     (S (736), S (12), S (36),  S (26));
-    undoBtn.setBounds   (S (776), S (12), S (32),  S (26));
-    redoBtn.setBounds   (S (812), S (12), S (32),  S (26));
-    autoThrBtn.setBounds  (S (848), S (12), S (96),  S (26));
-    autoGainBtn.setBounds (S (948), S (12), S (110), S (26));
+    eqLsnBtn.setBounds  (S (476), S (12), S (56),  S (26));
+    presetBox.setBounds (S (536), S (12), S (88),  S (26));
+    savePresetBtn.setBounds (S (628), S (12), S (54), S (26));
+    presetMenuBtn.setBounds (S (686), S (12), S (36), S (26));
+    abBtn.setBounds     (S (728), S (12), S (36),  S (26));
+    undoBtn.setBounds   (S (768), S (12), S (32),  S (26));
+    redoBtn.setBounds   (S (804), S (12), S (32),  S (26));
+    autoThrBtn.setBounds  (S (846), S (12), S (96),  S (26));
+    autoGainBtn.setBounds (S (946), S (12), S (90),  S (26));
+    eqMixKnob.setBounds (S (1042), S (3), S (44),  S (44));   // Mix general: esquina superior derecha
     {
         const auto d = displayArea();
         specModeBtn.setBounds ((int) d.getX() + S (40), (int) d.getY() + S (6), S (34), S (16));

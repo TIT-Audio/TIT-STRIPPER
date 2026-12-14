@@ -10,6 +10,8 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void setEmbedded (bool e) { embedded = e; repaint(); }   // dentro de TIT STRIPPER: el fondo lo pinta la ventana del strip
+    bool embedded = false;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;

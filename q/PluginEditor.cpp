@@ -59,6 +59,8 @@ public:
         label (lblBand,   tr ("El doble clic sobre una banda hace", "Double-click on a band does"));
         label (lblWheel,  tr ("Velocidad de la rueda del raton (Q)", "Mouse wheel speed (Q)"));
         label (lblMeter,   tr ("Medidor con el que arranca", "Meter at startup"));
+        label (lblAnView,  tr ("Señales del analizador", "Analyzer signals"));
+        label (lblAnSc,    tr ("Ver el sidechain externo", "Show the external sidechain"));
         label (lblStartDb, tr ("Escala de dB al arrancar", "dB scale at startup"));
         label (lblGrow,    tr ("Escala de dB al arrastrar una banda", "dB scale when dragging a band"));
         label (lblHzMin,   tr ("Frecuencia mínima de la gráfica (Hz)", "Graph minimum frequency (Hz)"));
@@ -143,7 +145,13 @@ public:
         growBox.addItem (tr ("Fija", "Fixed"), 1); growBox.addItem (tr ("Crece sola al arrastrar (por defecto)", "Grows by itself when dragging (default)"), 2);
         growBox.setSelectedId (TitQProcessor::settingInt ("dbGrow", 1) == 1 ? 2 : 1, juce::dontSendNotification);
         growBox.onChange = [this] { TitQProcessor::setSettingInt ("dbGrow", growBox.getSelectedId() - 1); };
-        for (auto* c : { &meterBox, &startDbBox, &growBox }) addAndMakeVisible (*c);
+        anViewBox.addItem (tr ("Antes y después (por defecto)", "Before and after (default)"), 1); anViewBox.addItem (tr ("Solo después de procesar", "Only after processing"), 2);
+        anViewBox.setSelectedId (TitQProcessor::settingInt ("specView", 0) == 1 ? 2 : 1, juce::dontSendNotification);
+        anViewBox.onChange = [this] { const int v = anViewBox.getSelectedId() - 1; proc.specViewMode.store (v); TitQProcessor::setSettingInt ("specView", v); };
+        anScBox.addItem (tr ("No (por defecto)", "No (default)"), 1); anScBox.addItem (tr ("Sí: ver las colisiones con la entrada de sidechain", "Yes: see collisions with the sidechain input"), 2);
+        anScBox.setSelectedId (TitQProcessor::settingInt ("specSc", 0) == 1 ? 2 : 1, juce::dontSendNotification);
+        anScBox.onChange = [this] { const int v = anScBox.getSelectedId() - 1; proc.specScOn.store (v == 1); TitQProcessor::setSettingInt ("specSc", v); };
+        for (auto* c : { &meterBox, &startDbBox, &growBox, &anViewBox, &anScBox }) addAndMakeVisible (*c);
         // ---- colores de las sombras dinámicas (como TIT MB) ----
         label (lblColMode, tr ("Color de la sombra de cada banda", "Colour of each band's shadow"));
         label (lblColors,  tr ("Color de cada banda", "Colour of each band"));
@@ -388,6 +396,8 @@ private:
             row (lblDefSpRange, defSpRangeSl);
             head (tr ("Gráfica y analizador", "Graph and analyzer"));
             row (lblMeter,   meterBox);
+            row (lblAnView,  anViewBox);
+            row (lblAnSc,    anScBox);
             row (lblPopupMs, popupMsSl);
             row (lblHzMin,   hzMinBox);
             row (lblHzMax,   hzMaxBox);
@@ -508,6 +518,8 @@ private:
     std::vector<std::pair<int, juce::String>> heads;
     juce::Array<juce::File> files;
 
+    juce::ComboBox anViewBox, anScBox;
+    juce::Label lblAnView, lblAnSc;
     juce::ComboBox presetBox, newTypeBox, bandBox, meterBox, startDbBox, growBox, colModeBox, agBox, langBox, hzMinBox, hzMaxBox;
     juce::TextButton colBtn[titq::kNumBands], rngBtn[6];
     juce::TextEditor rngFrom[6], rngTo[6];
@@ -715,6 +727,8 @@ TitQEditor::TitQEditor (TitQProcessor& p) : AudioProcessorEditor (&p), proc (p)
         specModeBtn.onClick = [this] { specFft = ! specFft; specModeBtn.setButtonText (specFft ? "FFT" : "RTA"); repaint(); };
         addAndMakeVisible (specModeBtn);
         meterOn = TitQProcessor::settingInt ("meterOn", 1) == 1;
+        proc.specViewMode.store (TitQProcessor::settingInt ("specView", 0) == 1 ? 1 : 0);
+        proc.specScOn.store (TitQProcessor::settingInt ("specSc", 0) == 1);
         proc.analyzerOn.store (meterOn);
         meterBtn.setClickingTogglesState (true); meterBtn.setToggleState (meterOn, juce::dontSendNotification);
         meterBtn.setTooltip (tr ("M: enciende o apaga el medidor (FFT/RTA). Apagado ahorra CPU en ordenadores modestos", "M: turn the meter (FFT/RTA) on or off. Off saves CPU on low-end computers"));
@@ -1914,15 +1928,17 @@ void TitQEditor::timerCallback()
     if (specTick && meterOn)
     {
         const double sr = proc.currentSampleRate.load();
-        if (sr != specFs) { specFs = sr; specPre.prepare (sr); specPost.prepare (sr); }
-        specPre.feed (proc.analyzerPre);  specPre.update (17.f / 30.f);     // misma caida que TIT METER con Release 1000 ms (17 dB/s)
+        if (sr != specFs) { specFs = sr; specPre.prepare (sr); specPost.prepare (sr); specSc.prepare (sr); }
+        const bool preOn = proc.specViewMode.load() == 0, scOn = proc.specScOn.load() && proc.extScActive.load();
+        specPre.feed (proc.analyzerPre);  specPre.update (17.f / 30.f);     // misma caida que TIT METER con Release 1000 ms (17 dB/s); se alimenta siempre (la curva de la banda dinamica usa specPre)
         specPost.feed (proc.analyzerPost); specPost.update (17.f / 30.f);
-        spLinePre.clear(); spFillPre.clear(); spLinePost.clear(); spFillPost.clear();
-        buildSpectrumPaths (specPre, spLinePre, spFillPre);
+        spLinePre.clear(); spFillPre.clear(); spLinePost.clear(); spFillPost.clear(); spLineSc.clear(); spFillSc.clear();
+        if (preOn) buildSpectrumPaths (specPre, spLinePre, spFillPre);
         buildSpectrumPaths (specPost, spLinePost, spFillPost);
+        if (scOn) { specSc.feed (proc.analyzerSc); specSc.update (17.f / 30.f); buildSpectrumPaths (specSc, spLineSc, spFillSc); }
     }
 
-    if (! meterOn && specTick && ! spLinePre.isEmpty()) { spLinePre.clear(); spFillPre.clear(); spLinePost.clear(); spFillPost.clear(); }
+    if (! meterOn && specTick && ! spLinePost.isEmpty()) { spLinePre.clear(); spFillPre.clear(); spLinePost.clear(); spFillPost.clear(); spLineSc.clear(); spFillSc.clear(); }
     if (dragBand >= 0 && nodeIsDraggableInGain ((int) std::lround (proc.apvts.getRawParameterValue (pid (dragBand, "type"))->load())))
         edgeGrow (std::abs (proc.apvts.getRawParameterValue (pid (dragBand, "gain"))->load()) >= (float) gScale - 0.05f);
     else if (dragBand < 0 && dragRangeBand < 0) edgeSince = 0;
@@ -2736,14 +2752,17 @@ void TitQEditor::paint (juce::Graphics& g)
             || cacheViewMin != fMinView() || cacheViewMax != fMaxView() || cacheLang != keyLang)
         {
             cacheRangeDb = rangeNow; cacheViewMin = fMinView(); cacheViewMax = fMaxView(); cacheLang = keyLang;
-            bgCache = juce::Image (juce::Image::ARGB, juce::jmax (1, getWidth()), juce::jmax (1, getHeight()), false);
+            bgCache = juce::Image (juce::Image::ARGB, juce::jmax (1, getWidth()), juce::jmax (1, getHeight()), embedded);
             juce::Graphics bg (bgCache);
             const float s = (float) scale;
             const auto disp = displayArea();
             const int baseH = juce::roundToInt (614.0 * scale);
             bg.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
-            bg.setColour (juce::Colour (0xff0b0207)); bg.fillAll();
-            bg.drawImage (background, juce::Rectangle<float> (0.f, 0.f, (float) getWidth(), (float) baseH), juce::RectanglePlacement::fillDestination);
+            if (! embedded)
+            {
+                bg.setColour (juce::Colour (0xff0b0207)); bg.fillAll();
+                bg.drawImage (background, juce::Rectangle<float> (0.f, 0.f, (float) getWidth(), (float) baseH), juce::RectanglePlacement::fillDestination);
+            }
 
             bg.setColour (juce::Colours::black.withAlpha (0.5f));
             bg.fillRoundedRectangle (disp, 10.f * s);
@@ -2802,6 +2821,11 @@ void TitQEditor::paint (juce::Graphics& g)
         g.fillPath (spFillPre);
         g.setColour (juce::Colours::white.withAlpha (0.22f));
         g.strokePath (spLinePre, juce::PathStrokeType (1.f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        if (! spLineSc.isEmpty())   // entrada de sidechain externo (azul): para ver donde choca con la senal
+        {
+            g.setColour (juce::Colour (0xff4fc3ff).withAlpha (0.10f)); g.fillPath (spFillSc);
+            g.setColour (juce::Colour (0xff4fc3ff).withAlpha (0.65f)); g.strokePath (spLineSc, juce::PathStrokeType (1.1f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
 
         g.setColour (kPink.withAlpha (0.16f));
         g.fillPath (spFillPost);

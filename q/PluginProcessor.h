@@ -65,7 +65,9 @@ public:
     std::array<std::atomic<float>, titq::kNumBands> dynAmount {};
     // analizador FFT (entrada y salida) y estado de la entrada de sidechain externa
     std::atomic<bool> analyzerOn { true };           // boton M: con el medidor apagado no se alimenta el analizador (ahorra CPU)
-    titspec::StereoFeed analyzerPre, analyzerPost;   // el motor calibrado (igual que TIT METER) corre en la interfaz
+    titspec::StereoFeed analyzerPre, analyzerPost, analyzerSc;   // analyzerSc: entrada de sidechain externo (solo si se pide verla)
+    std::atomic<int>  specViewMode { 0 };   // analizador: 0 = antes y despues (transparente), 1 = solo despues
+    std::atomic<bool> specScOn { false };   // analizador: ver tambien la senal que entra por el sidechain externo   // el motor calibrado (igual que TIT METER) corre en la interfaz
     std::atomic<bool> extScActive { false };
 
     // comportamiento configurable de clics (se carga del preset .json marcado como Default)

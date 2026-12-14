@@ -12,6 +12,8 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void setEmbedded (bool e) { embedded = e; repaint(); }   // dentro de TIT STRIPPER: el fondo lo pinta la ventana del strip
+    bool embedded = false;
 
 private:
     using SliderAtt = juce::AudioProcessorValueTreeState::SliderAttachment;
@@ -33,6 +35,17 @@ private:
     };
 
     void timerCallback() override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    int curveNodeAt (juce::Point<float>) const;
+    juce::Point<float> curveNodePos (int n) const;   // 0 = Threshold (arrastre horizontal), 1 = Range (arrastre vertical)
+    float dbAtX (float x) const;
+    float dbAtY (float y) const;
+    void setGateParam (const char* id, float v);
+    int curveNode = -1;
     juce::Rectangle<float> curveArea() const;
     juce::Rectangle<float> meterArea() const;
 

@@ -73,7 +73,7 @@ private:
     int dryPos = 0; float lastMix = 1.f, lastOut = 1.f;
     std::array<float, 3> mixState { 0.f, 0.f, 0.f };   // 0 = modulo fuera, 1 = dentro (para el fundido de On/Off)
     double sampleRate = 44100.0;
-    int blockSize = 512, cfgMain = 0, lastLatency = -1;
+    int blockSize = 512, cfgMain = 0, lastLatency = -1, pendLat = -1, pendSamples = 0;
     bool cfgSc = false, prepared = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (StripProcessor)

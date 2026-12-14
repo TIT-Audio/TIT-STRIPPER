@@ -286,8 +286,8 @@ private:
         const float bottom = r.getBottom();
         const int nb = sp.numBars(); if (nb < 2 || sp.sampleRate() <= 0.0) return;
         const auto& ed = sp.edges(); const auto& sm = sp.smooth();
-        auto yOf = [&] (float db, double f) { const float v = db + 4.5f * (float) std::log2 (f / 1000.0);   // inclinacion de 4.5 dB/oct: ruido rosa se ve plano
-                                              const float t = juce::jlimit (0.f, 1.f, (v + 100.f) / 85.f);
+        auto yOf = [&] (float db, double)   // como TIT METER: dBFS absolutos, -50 ... 0 dB, sin inclinacion
+                                            { const float t = juce::jlimit (0.f, 1.f, (db + 50.f) / 50.f);
                                               return bottom - t * r.getHeight(); };
         if (specFft)
         {
@@ -389,9 +389,75 @@ void GateEditor::timerCallback()
     repaint();
 }
 
+// ---- grafica de transferencia interactiva: arrastra el Threshold (horizontal) y el Range (vertical); la rueda cambia el Ratio (con Mayus, el Range) ----
+float GateEditor::dbAtX (float x) const { const auto ca = curveArea(); return (x - ca.getX()) / ca.getWidth() * 90.f - 90.f; }
+float GateEditor::dbAtY (float y) const { const auto ca = curveArea(); return (ca.getBottom() - y) / ca.getHeight() * 90.f - 90.f; }
+juce::Point<float> GateEditor::curveNodePos (int n) const
+{
+    const auto ca = curveArea();
+    auto X = [&] (double db) { return ca.getX() + (float) ((db + 90.0) / 90.0) * ca.getWidth(); };
+    auto Y = [&] (double db) { return ca.getBottom() - (float) ((db + 90.0) / 90.0) * ca.getHeight(); };
+    const double thr = (double) proc.apvts.getRawParameterValue ("thr")->load(), range = (double) proc.apvts.getRawParameterValue ("range")->load();
+    return n == 0 ? juce::Point<float> (X (thr), Y (thr)) : juce::Point<float> (X (thr), Y (juce::jmax (-90.0, thr - range)));
+}
+int GateEditor::curveNodeAt (juce::Point<float> p) const
+{
+    if (! curveArea().expanded (10.f).contains (p)) return -1;
+    const float r = 12.f * (float) scale + 4.f;
+    const float d0 = curveNodePos (0).getDistanceFrom (p), d1 = curveNodePos (1).getDistanceFrom (p);
+    if (d0 <= r && d0 <= d1) return 0;
+    if (d1 <= r) return 1;
+    return -1;
+}
+void GateEditor::setGateParam (const char* id, float v)
+{
+    if (auto* p = proc.apvts.getParameter (id)) p->setValueNotifyingHost (p->convertTo0to1 (v));
+}
+void GateEditor::mouseDown (const juce::MouseEvent& e)
+{
+    curveNode = curveNodeAt (e.position);
+    if (curveNode < 0) return;
+    if (auto* p = proc.apvts.getParameter (curveNode == 0 ? "thr" : "range")) p->beginChangeGesture();
+    repaint();
+}
+void GateEditor::mouseDrag (const juce::MouseEvent& e)
+{
+    if (curveNode == 0) setGateParam ("thr", juce::jlimit (-80.f, 0.f, dbAtX (e.position.x)));
+    else if (curveNode == 1)
+    {
+        const float thr = proc.apvts.getRawParameterValue ("thr")->load();
+        setGateParam ("range", juce::jlimit (0.f, 90.f, thr - dbAtY (e.position.y)));
+    }
+}
+void GateEditor::mouseUp (const juce::MouseEvent&)
+{
+    if (curveNode >= 0) if (auto* p = proc.apvts.getParameter (curveNode == 0 ? "thr" : "range")) p->endChangeGesture();
+    curveNode = -1; repaint();
+}
+void GateEditor::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    const int n = curveNodeAt (e.position);
+    if (n < 0) return;
+    if (auto* p = proc.apvts.getParameter (n == 0 ? "thr" : "range")) { p->beginChangeGesture(); p->setValueNotifyingHost (p->getDefaultValue()); p->endChangeGesture(); }
+}
+void GateEditor::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
+{
+    if (! curveArea().expanded (10.f).contains (e.position) || w.deltaY == 0.f) return;
+    const bool range = e.mods.isShiftDown();
+    const char* id = range ? "range" : "ratio";
+    if (auto* p = proc.apvts.getParameter (id))
+    {
+        const float v = proc.apvts.getRawParameterValue (id)->load();
+        const float nv = range ? juce::jlimit (0.f, 90.f, v + (w.deltaY > 0.f ? 1.f : -1.f))
+                               : juce::jlimit (1.f, 100.f, v * std::exp (w.deltaY * 1.5f));
+        p->beginChangeGesture(); p->setValueNotifyingHost (p->convertTo0to1 (nv)); p->endChangeGesture();
+    }
+}
+
 void GateEditor::paint (juce::Graphics& g)
 {
-    if (background.isValid()) g.drawImage (background, getLocalBounds().toFloat());
+    if (embedded) {}
+    else if (background.isValid()) g.drawImage (background, getLocalBounds().toFloat());
     else g.fillAll (juce::Colour (0xff1b0a14));
     const float s = (float) scale;
 
@@ -426,6 +492,12 @@ void GateEditor::paint (juce::Graphics& g)
     }
     g.setColour (kPink);
     g.strokePath (curve, juce::PathStrokeType (2.2f * s));
+    for (int n = 0; n < 2; ++n)   // nodos: Threshold y Range (se arrastran con el raton)
+    {
+        const auto pn = curveNodePos (n); const float rad = (n == curveNode ? 6.5f : 5.f) * s;
+        g.setColour (juce::Colours::black.withAlpha (0.6f)); g.fillEllipse (pn.x - rad - 1.5f, pn.y - rad - 1.5f, 2 * rad + 3.f, 2 * rad + 3.f);
+        g.setColour (n == 0 ? kPink : kPink2); g.fillEllipse (pn.x - rad, pn.y - rad, 2 * rad, 2 * rad);
+    }
     if (inShown > -90.f)
     {
         const double out = (double) inShown - (double) grShown;

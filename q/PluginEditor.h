@@ -33,6 +33,8 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void setEmbedded (bool e) { embedded = e; cacheRangeDb = -1.f; repaint(); }   // dentro de TIT STRIPPER: el fondo lo pinta la ventana del strip
+    bool embedded = false;
     bool keyPressed (const juce::KeyPress&) override;
     void emptyClick (juce::Point<float> pos);   // clic sin arrastre en una zona vacía: crea una banda (o la zona de 2 clics)
     void deleteSelection();
@@ -297,7 +299,7 @@ private:
     bool hoverOn = false; juce::Point<float> hoverPt; int hoverNode = -1;
     juce::Image bgCache;
     float cacheRangeDb = -1.f; double cacheViewMin = 0.0, cacheViewMax = 0.0; int cacheLang = -1;
-    juce::Path spLinePre, spFillPre, spLinePost, spFillPost;
+    juce::Path spLinePre, spFillPre, spLinePost, spFillPost, spLineSc, spFillSc;
     bool curveDirty = true;
     static bool isMouseButtonDownAnywhere() { return juce::Desktop::getInstance().getMainMouseSource().isDragging(); }
     int dragSpBand = -1; float dragSpY0 = 0.f, dragSpDepth0 = 0.f, dragSpW = 1.f;   // arrastre del rango (profundidad) del SP
@@ -307,7 +309,7 @@ private:
     std::unique_ptr<juce::TextEditor> rangeEdit;
 
     // analizador
-    titspec::StereoSpectrum specPre, specPost; double specFs = 0;
+    titspec::StereoSpectrum specPre, specPost, specSc; double specFs = 0;
     bool specFft = true;                         // FFT (curva) o barritas (RTA), como en TIT METER; se recuerda entre sesiones
     juce::TextButton specModeBtn { "FFT" };
     int tick = 0;

@@ -1,4 +1,7 @@
 #include "StripEditor.h"
+#include "../comp/PluginEditor.h"
+#include "../gate/GateEditor.h"
+#include "../q/PluginEditor.h"
 #include "TitLang.h"
 static juce::String tr (const char* es, const char* en) { return titlang::tr (es, en); }
 #include <BinaryData.h>
@@ -62,6 +65,9 @@ StripEditor::StripEditor (StripProcessor& p) : AudioProcessorEditor (&p), proc (
         for (auto* b : { (juce::Component*) &c.name, (juce::Component*) &c.left, (juce::Component*) &c.right, (juce::Component*) &c.on }) addAndMakeVisible (*b);
 
         panels[(size_t) m].reset (proc.module (m).createEditor());
+        if (auto* pc = dynamic_cast<TitCompEditor*> (panels[(size_t) m].get())) pc->setEmbedded (true);
+        else if (auto* pg = dynamic_cast<GateEditor*> (panels[(size_t) m].get())) pg->setEmbedded (true);
+        else if (auto* pq = dynamic_cast<TitQEditor*> (panels[(size_t) m].get())) pq->setEmbedded (true);
         panels[(size_t) m]->setResizable (false, false);   // el tamano lo manda la cadena
         addChildComponent (*panels[(size_t) m]);
     }

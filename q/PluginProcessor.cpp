@@ -434,6 +434,8 @@ void TitQProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
 
     // analizador: señal de entrada (pre)
     if (analyzerOn.load (std::memory_order_relaxed)) analyzerPre.push (main.getReadPointer (0), numCh > 1 ? main.getReadPointer (1) : main.getReadPointer (0), total);
+    if (extAvailable && specScOn.load (std::memory_order_relaxed) && analyzerOn.load (std::memory_order_relaxed) && sc.getNumChannels() > 0)
+        analyzerSc.push (sc.getReadPointer (0), sc.getNumChannels() > 1 ? sc.getReadPointer (1) : sc.getReadPointer (0), total);
     {   // lookahead: si cambia, se vacía el retardo y se avisa del cambio de latencia
         const int laNew = juce::jlimit (0, kLaRing - 16, juce::roundToInt (laParam->load() * 0.001 * currentSampleRate.load()));
         if (laNew != laCur) { laCur = laNew; for (auto& r : laRing) r.fill (0.f); laLatency.store (laNew); triggerAsyncUpdate(); }
