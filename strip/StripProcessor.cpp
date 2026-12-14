@@ -41,6 +41,11 @@ static juce::AudioProcessorValueTreeState::ParameterLayout createStripLayout()
     layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "gate_on", 1 }, "Gate On", false));
     layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "comp_on", 1 }, "Comp On", false));
     layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "eq_on", 1 },   "EQ On", true));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "page", 1 }, "Channel", juce::StringArray { "ST", "L", "R", "M", "S" }, 0));   // que se procesa: ST = L y R juntos, L, R, Mid o Side por separado
+    for (const char* id : { "lsn_l", "lsn_r", "lsn_m", "lsn_s" })   // escucha de cada pagina (solo una a la vez; la interfaz apaga las demas)
+        layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { id, 1 }, juce::String ("Listen ") + juce::String (id).getLastCharacters (1).toUpperCase(), false));
+    layout.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "mix", 1 }, "Mix", juce::NormalisableRange<float> (0.f, 100.f, 1.f), 100.f));   // 0 = senal sin pasar por el strip, 100 = solo la procesada
+    layout.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "out", 1 }, "Output", juce::NormalisableRange<float> (-24.f, 24.f, 0.1f), 0.f));  // volumen de salida general (dB)
     return layout;
 }
 
@@ -151,12 +156,31 @@ void StripProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     if (dry.getNumChannels() != numMain || dry.getNumSamples() < n) dry.setSize (numMain, std::max (n, blockSize), false, false, true);
 
     for (int c = 0; c < numMain; ++c) work.copyFrom (c, 0, main, c, 0, n);
+    for (int c = 0; c < numMain; ++c)   // entrada reciente, para el Mix general (se retrasa lo mismo que la latencia de la cadena)
+    {
+        const float* r = main.getReadPointer (c); auto& rb = dryRing[(size_t) c];
+        if ((int) rb.size() != kRing) rb.assign ((size_t) kRing, 0.f);
+        for (int i = 0; i < n; ++i) rb[(size_t) ((dryPos + i) & (kRing - 1))] = r[i];
+    }
     if (sc)
     {
         auto ext = getBusBuffer (buffer, true, 1);
         for (int k = 0; k < 2; ++k)
             if (ext.getNumChannels() > 0) work.copyFrom (numMain + k, 0, ext, std::min (k, ext.getNumChannels() - 1), 0, n);
             else work.clear (numMain + k, 0, n);
+    }
+
+    // pagina: L, R, M o S aislan ese canal (se manda a los dos canales de la cadena); ST deja L y R como estan
+    const int page = numMain > 1 ? juce::jlimit (0, 4, (int) std::lround (apvts.getRawParameterValue ("page")->load())) : 0;
+    if (page > 0)
+    {
+        float* a = work.getWritePointer (0); float* b = work.getWritePointer (1);
+        for (int i = 0; i < n; ++i)
+        {
+            const float l = a[i], r = b[i];
+            const float v = page == 1 ? l : page == 2 ? r : page == 3 ? 0.5f * (l + r) : 0.5f * (l - r);
+            a[i] = b[i] = v;
+        }
     }
 
     juce::AudioBuffer<float> view (work.getArrayOfWritePointers(), chs, n);
@@ -187,6 +211,44 @@ void StripProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     if (latency != lastLatency) { lastLatency = latency; setLatencySamples (latency); }
 
     for (int c = 0; c < numMain; ++c) main.copyFrom (c, 0, view, c, 0, n);
+
+    bool pageListen = false;
+    if (page > 0)
+    {   // el canal procesado vuelve a su sitio; el resto sale sin tocar (retrasado lo mismo que la cadena) o, con Listen, se oye solo el procesado
+        static const char* lid[] = { "", "lsn_l", "lsn_r", "lsn_m", "lsn_s" };
+        pageListen = apvts.getRawParameterValue (lid[page])->load() > 0.5f;
+        float* a = main.getWritePointer (0); float* b = main.getWritePointer (1);
+        for (int i = 0; i < n; ++i)
+        {
+            const size_t k = (size_t) ((dryPos + i - latency) & (kRing - 1));
+            const float dl = dryRing[0][k], dr = dryRing[1][k];
+            const float w = a[i];   // canal procesado (en los dos canales de la cadena)
+            if (pageListen) { a[i] = b[i] = (page == 2 ? b[i] : w); continue; }
+            if (page == 1)      { a[i] = w;  b[i] = dr; }
+            else if (page == 2) { a[i] = dl; b[i] = b[i]; }
+            else if (page == 3) { const float sd = 0.5f * (dl - dr); a[i] = w + sd; b[i] = w - sd; }
+            else                { const float md = 0.5f * (dl + dr); a[i] = md + w; b[i] = md - w; }
+        }
+    }
+
+    {   // Mix general (0 = senal sin pasar por el strip, 100 = procesada) y volumen de salida general
+        const float mixNow = juce::jlimit (0.f, 1.f, apvts.getRawParameterValue ("mix")->load() * 0.01f);
+        const float outNow = juce::Decibels::decibelsToGain (apvts.getRawParameterValue ("out")->load());
+        if (! pageListen && (mixNow < 0.9999f || lastMix < 0.9999f))
+            for (int c = 0; c < numMain; ++c)
+            {
+                float* w = main.getWritePointer (c); const auto& rb = dryRing[(size_t) c];
+                for (int i = 0; i < n; ++i)
+                {
+                    const float g = lastMix + (mixNow - lastMix) * (float) (i + 1) / (float) n;
+                    const float d = rb[(size_t) ((dryPos + i - latency) & (kRing - 1))];
+                    w[i] = d + g * (w[i] - d);
+                }
+            }
+        if (std::abs (outNow - 1.f) > 1.0e-6f || std::abs (lastOut - 1.f) > 1.0e-6f) main.applyGainRamp (0, n, lastOut, outNow);
+        lastMix = mixNow; lastOut = outNow;
+        dryPos = (dryPos + n) & (kRing - 1);
+    }
 }
 
 juce::AudioProcessorEditor* StripProcessor::createEditor() { return new StripEditor (*this); }
@@ -224,7 +286,7 @@ void StripProcessor::resetToDefaults()
 {
     for (auto* px : proxies)
         if (auto* in = px->getInner()) in->setValueNotifyingHost (in->getDefaultValue());
-    for (auto* id : { "order", "gate_on", "comp_on", "eq_on" })
+    for (auto* id : { "order", "gate_on", "comp_on", "eq_on", "mix", "out", "page", "lsn_l", "lsn_r", "lsn_m", "lsn_s" })
         if (auto* p = apvts.getParameter (id)) p->setValueNotifyingHost (p->getDefaultValue());
 }
 

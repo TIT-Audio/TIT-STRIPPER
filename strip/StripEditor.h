@@ -15,6 +15,8 @@ public:
 
 private:
     using ButtonAtt = juce::AudioProcessorValueTreeState::ButtonAttachment;
+    using ComboAtt  = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
+    using SliderAtt = juce::AudioProcessorValueTreeState::SliderAttachment;
 
     struct Laf : juce::LookAndFeel_V4
     {
@@ -52,6 +54,15 @@ private:
     std::array<std::unique_ptr<juce::AudioProcessorEditor>, 3> panels;
     juce::ComboBox presetBox;
     juce::TextButton saveBtn { "Save" }, menuBtn { "..." };
+    juce::ComboBox pageBox;
+    juce::ToggleButton lsnBtn { "Listen" };
+    std::unique_ptr<ComboAtt> pageAtt;
+    std::unique_ptr<ButtonAtt> lsnAtt;
+    int shownPage = -1;
+    void syncPage();
+    juce::Slider mixKnob, outKnob;
+    juce::Label mixLbl, outLbl;
+    std::unique_ptr<SliderAtt> mixAtt, outAtt;
     std::unique_ptr<juce::FileChooser> chooser;
 
     static constexpr int kBar = 52;   // alto de la barra superior (unidades base, ventana de 1100 de ancho)

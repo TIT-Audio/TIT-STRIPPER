@@ -23,6 +23,10 @@ StripEditor::Laf::Laf()
 {
     const auto dark = juce::Colour (0xff14060f);
     setColour (juce::ResizableWindow::backgroundColourId, juce::Colour (0xff1b0a14));
+    setColour (juce::Slider::rotarySliderFillColourId, kPink);
+    setColour (juce::Slider::rotarySliderOutlineColourId, juce::Colour (0xff4a1530));
+    setColour (juce::Slider::thumbColourId, kPink2);
+    setColour (juce::Label::textColourId, juce::Colour (0xfffff0f8));
     setColour (juce::ComboBox::backgroundColourId, dark.withAlpha (0.62f));
     setColour (juce::ComboBox::textColourId, juce::Colours::white);
     setColour (juce::ComboBox::outlineColourId, kPink);
@@ -71,6 +75,35 @@ StripEditor::StripEditor (StripProcessor& p) : AudioProcessorEditor (&p), proc (
     menuBtn.onClick = [this] { showPresetMenu(); };
     addAndMakeVisible (presetBox); addAndMakeVisible (saveBtn); addAndMakeVisible (menuBtn);
     refreshPresets();
+
+    for (auto* k : { &mixKnob, &outKnob })
+    {
+        k->setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+        k->setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+        k->setPopupDisplayEnabled (true, true, this);
+        addAndMakeVisible (*k);
+    }
+    mixKnob.setTextValueSuffix (" %"); outKnob.setTextValueSuffix (" dB");
+    mixKnob.setTooltip (tr ("Mix general: 0% = senal sin pasar por el strip, 100% = solo la procesada", "Overall mix: 0% = signal bypassing the strip, 100% = processed only"));
+    outKnob.setTooltip (tr ("Volumen de salida general", "Overall output volume"));
+    mixLbl.setText ("Mix", juce::dontSendNotification); outLbl.setText ("Out", juce::dontSendNotification);
+    for (auto* l : { &mixLbl, &outLbl }) { l->setJustificationType (juce::Justification::centredRight); l->setInterceptsMouseClicks (false, false); addAndMakeVisible (*l); }
+    mixAtt = std::make_unique<SliderAtt> (proc.apvts, "mix", mixKnob);
+    outAtt = std::make_unique<SliderAtt> (proc.apvts, "out", outKnob);
+
+    pageBox.addItemList (juce::StringArray { "ST", "L", "R", "M", "S" }, 1);
+    pageBox.setTooltip (tr ("Que se procesa: ST = L y R juntos; L, R, M (mid) o S (side): solo ese canal, el resto pasa sin tocar", "What is processed: ST = L and R together; L, R, M (mid) or S (side): only that channel, the rest passes untouched"));
+    pageAtt = std::make_unique<ComboAtt> (proc.apvts, "page", pageBox);
+    lsnBtn.setTooltip (tr ("Escuchar solo ese canal ya procesado (L, R, M o S)", "Listen to that channel only, processed (L, R, M or S)"));
+    lsnBtn.onClick = [this]
+    {
+        const int pg = pageBox.getSelectedId() - 1;
+        if (pg <= 0 || ! lsnBtn.getToggleState()) return;
+        static const char* lid[] = { "", "lsn_l", "lsn_r", "lsn_m", "lsn_s" };
+        for (int k = 1; k < 5; ++k) if (k != pg) if (auto* p = proc.apvts.getParameter (lid[k])) { p->beginChangeGesture(); p->setValueNotifyingHost (0.f); p->endChangeGesture(); }
+    };
+    addAndMakeVisible (pageBox); addAndMakeVisible (lsnBtn);
+    syncPage();
 
     select (1);
     refreshOrder();
@@ -122,8 +155,25 @@ void StripEditor::refreshOrder()
     resized();
 }
 
+void StripEditor::syncPage()
+{
+    static const char* lid[] = { "", "lsn_l", "lsn_r", "lsn_m", "lsn_s" };
+    const int pg = juce::jlimit (0, 4, (int) std::lround (proc.apvts.getRawParameterValue ("page")->load()));
+    if (pg == shownPage) return;
+    lsnAtt.reset();
+    if (shownPage > 0 && proc.apvts.getRawParameterValue (lid[shownPage])->load() > 0.5f)
+    {   // la escucha activa se va con la pagina elegida
+        auto set = [this] (const char* id, float v) { if (auto* p = proc.apvts.getParameter (id)) { p->beginChangeGesture(); p->setValueNotifyingHost (v); p->endChangeGesture(); } };
+        set (lid[shownPage], 0.f); if (pg > 0) set (lid[pg], 1.f);
+    }
+    shownPage = pg;
+    if (pg > 0) lsnAtt = std::make_unique<ButtonAtt> (proc.apvts, lid[pg], lsnBtn); else lsnBtn.setToggleState (false, juce::dontSendNotification);
+    lsnBtn.setEnabled (pg > 0); lsnBtn.setAlpha (pg > 0 ? 1.f : 0.3f);
+}
+
 void StripEditor::timerCallback()
 {
+    syncPage();
     refreshOrder();
 }
 
@@ -137,17 +187,17 @@ void StripEditor::paint (juce::Graphics& g)
     g.setColour (kPink.withAlpha (0.7f));
     g.drawLine (0.f, h, (float) getWidth(), h, 1.5f);
 
-    g.setFont (juce::Font (juce::FontOptions (24.f * s, juce::Font::bold)));
+    g.setFont (juce::Font (juce::FontOptions (18.f * s, juce::Font::bold)));
     g.setColour (juce::Colours::black.withAlpha (0.85f));
-    g.drawText ("TIT STRIPPER", juce::Rectangle<float> (15.f * s, 1.f * s, 210.f * s, h), juce::Justification::centredLeft);
+    g.drawText ("TIT STRIPPER", juce::Rectangle<float> (15.f * s, 1.f * s, 140.f * s, h), juce::Justification::centredLeft);
     g.setColour (kPink);
-    g.drawText ("TIT STRIPPER", juce::Rectangle<float> (14.f * s, 0.f, 210.f * s, h), juce::Justification::centredLeft);
+    g.drawText ("TIT STRIPPER", juce::Rectangle<float> (14.f * s, 0.f, 140.f * s, h), juce::Justification::centredLeft);
 
     // flechitas entre modulos (sentido de la senal)
     g.setColour (kPink2.withAlpha (0.8f));
-    g.setFont (juce::Font (juce::FontOptions (18.f * s, juce::Font::bold)));
+    g.setFont (juce::Font (juce::FontOptions (14.f * s, juce::Font::bold)));
     for (int k = 0; k < 2; ++k)
-        g.drawText (juce::String (juce::CharPointer_UTF8 ("\xe2\x86\x92")), juce::Rectangle<float> ((230.f + 200.f * (float) (k + 1) - 24.f) * s, 0.f, 24.f * s, h), juce::Justification::centred);
+        g.drawText (juce::String (juce::CharPointer_UTF8 ("\xe2\x86\x92")), juce::Rectangle<float> ((150.f + 178.f * (float) (k + 1) - 14.f) * s, 0.f, 14.f * s, h), juce::Justification::centred);
 }
 
 void StripEditor::resized()
@@ -160,17 +210,23 @@ void StripEditor::resized()
     for (int k = 0; k < 3; ++k)
     {
         auto& c = ctl[(size_t) o[(size_t) k]];
-        const double x = 230.0 + 200.0 * k;
+        const double x = 150.0 + 178.0 * k;
         c.left.setBounds  (S (x),          y, S (24), hh);
-        c.name.setBounds  (S (x + 26),     y, S (84), hh);
-        c.right.setBounds (S (x + 112),    y, S (24), hh);
-        c.on.setBounds    (S (x + 140),    y, S (40), hh);
+        c.name.setBounds  (S (x + 26),     y, S (70), hh);
+        c.right.setBounds (S (x + 98),     y, S (24), hh);
+        c.on.setBounds    (S (x + 126),    y, S (40), hh);
         c.left.setEnabled (k > 0);
         c.right.setEnabled (k < 2);
     }
-    presetBox.setBounds (S (846), y, S (130), hh);
-    saveBtn.setBounds   (S (982), y, S (52), hh);
-    menuBtn.setBounds   (S (1040), y, S (40), hh);
+    mixLbl.setBounds  (S (676), y, S (26), hh);
+    mixKnob.setBounds (S (704), S (6), S (40), S (40));
+    outLbl.setBounds  (S (746), y, S (26), hh);
+    outKnob.setBounds (S (774), S (6), S (40), S (40));
+    pageBox.setBounds (S (820), y, S (46), hh);
+    lsnBtn.setBounds  (S (870), y, S (50), hh);
+    presetBox.setBounds (S (926), y, S (76), hh);
+    saveBtn.setBounds   (S (1006), y, S (44), hh);
+    menuBtn.setBounds   (S (1054), y, S (32), hh);
     for (auto& pn : panels) pn->setBounds (0, barH, getWidth(), getHeight() - barH);
 }
 

@@ -68,6 +68,9 @@ private:
     std::vector<ProxyParam*> proxies;
 
     juce::AudioBuffer<float> work, dry;
+    static constexpr int kRing = 1 << 16;
+    std::array<std::vector<float>, 2> dryRing;   // entrada reciente para el Mix general
+    int dryPos = 0; float lastMix = 1.f, lastOut = 1.f;
     std::array<float, 3> mixState { 0.f, 0.f, 0.f };   // 0 = modulo fuera, 1 = dentro (para el fundido de On/Off)
     double sampleRate = 44100.0;
     int blockSize = 512, cfgMain = 0, lastLatency = -1;
