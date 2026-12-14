@@ -921,6 +921,7 @@ TitQEditor::TitQEditor (TitQProcessor& p) : AudioProcessorEditor (&p), proc (p)
     setResizeLimits (880, 300, 1760, 1500);
     getConstrainer()->setFixedAspectRatio (1100.0 / 614.0);
     setSize (1320, 737);
+    for (auto* c : getChildren()) c->setBufferedToImage (true);   // los mandos y cajas se guardan como imagen (ver TIT Q)
     startTimerHz (60);
 }
 
