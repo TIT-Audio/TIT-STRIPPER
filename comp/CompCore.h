@@ -282,8 +282,8 @@ inline double colorPost (const Settings& s, double y) noexcept
         case FETB: return y + 0.00546 * y * y - 0.004 * y * y * y;   // 2o armonico referido a la salida + 3er armonico estatico bajo; el resto sale del detector rapido (PluginProcessor)
         case DXX:  return y + 0.0043 * y * y - 0.026 * y * y * y;   // 3er armónico -71 dB (1 y 5 kHz); a 100 Hz el -47 dB sale de la modulación de ganancia del detector
         case SL:   return y - 0.0065 * y * y * y;                    // 3er armónico -62 dB con la salida a -3 dBFS (solo etapa analógica, igual en todas las frecuencias)
-        case OPTO: { const double v = y + 0.00915 * y * y - 0.001875 * y * y * y;   // etapa de válvula: 2º armónico -49.5 dB y 3º -55 dB con la salida a -0.4 dBFS (medido con Peak Reduction a 0, sin depender de la frecuencia)
-                     return v / std::pow (1.0 + std::pow (std::abs (v) / 1.59, 6.71), 1.0 / 6.71); }   // etapa de salida: saturación suave con inicio brusco cerca de 0 dBFS
+        case OPTO: { const double v = y + 0.0223 * y * y;   // etapa de valvula (medido en el LA-2A comprimiendo, 100 Hz / 1 kHz / 5 kHz a -30..0 dBFS): 2o armonico -46..-52 dB y 3o que sube ~2.6 dB por dB hasta -37..-43 dB; sin dependencia de la frecuencia
+                     return v / std::pow (1.0 + std::pow (std::abs (v) / 1.245, 2.41), 1.0 / 2.41); }   // saturacion suave referida a la salida
         default:   return y;
     }
 }
