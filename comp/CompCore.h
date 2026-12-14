@@ -541,7 +541,7 @@ inline Coefs makeCoefs (const Settings& s, double fs) noexcept
     {   // API-2500 medido (umbral -15, ratio 4): mando 0.03/0.1/0.3/1/3/10/30 ms -> constante 1.4/2/4/10/22/30/55 ms
         static const double ax[] = { 0.03, 0.1, 0.3, 1.0, 3.0, 10.0, 30.0 }, ay[] = { 1.4, 2.0, 4.0, 10.0, 17.0, 30.0, 55.0 };   // el valor de 3 ms se ajusto con un salto a -6 dBFS (antes 22)
         atkMs = logTable (std::clamp (s.attackMs, 0.03, 30.0), ax, ay, 7);
-        if (s.apOld) atkMs *= 0.45;   // Type old: el ataque llega a su valor final ~2 veces mas deprisa (medido con ataque 0.1 y 3 ms)
+        if (s.apOld) atkMs *= (s.apRatio <= 2.0 ? 0.75 : (s.apRatio >= 4.0 ? 0.45 : 0.45 + 0.30 * std::log (4.0 / s.apRatio) / std::log (2.0)));   // Type old: el ataque llega a su valor final ~2 veces mas deprisa (medido con ataque 0.1 y 3 ms)
     }
     if (fet)
     {   // FET medido (Rev E): del mando mas rapido al mas lento la reduccion llega al 63 % en ~0.15 ms .. ~3 ms
@@ -564,11 +564,24 @@ inline Coefs makeCoefs (const Settings& s, double fs) noexcept
         static const double rx[] = { 100.0, 300.0, 600.0, 1200.0 }, ry[] = { 43.0, 66.5, 145.0, 314.0 };
         relMs = (relMs >= 1200.0) ? relMs * (314.0 / 1200.0) : logTable (relMs, rx, ry, 4);
     }
+    double apTauF = 0.0, apTauS = 0.0;
     if (s.mode == AP)
-    {   // API-2500 medido (umbral -14.7, ratio 4, ataque 1 ms): mando 0.05/0.1/0.2/0.5/1/3 s -> constante 18/40/60/300/550/3000 ms
-        static const double rx[] = { 50.0, 100.0, 200.0, 500.0, 1000.0, 3000.0 }, ry[] = { 18.0, 40.0, 60.0, 300.0, 550.0, 3000.0 };
-        relMs = logTable (std::clamp (relMs, 50.0, 3000.0), rx, ry, 6);
-        if (s.apOld) relMs *= 0.7;   // Type old: release algo mas rapido (medido con release 0.1 y 0.5 s)
+    {   // API-2500 medido (ataque 3 ms, umbral -15): la liberacion de la reduccion son dos exponenciales: 25 % rapida (~40 ms) + cola lenta.
+        // cola lenta con el mando 0.05/0.1/0.2/0.5/1/3 s -> 18/38/80/380/700/3800 ms (rodilla dura, tipo new; independiente del ratio)
+        static const double rx[] = { 50.0, 100.0, 200.0, 500.0, 1000.0, 3000.0 }, ry[] = { 18.0, 38.0, 80.0, 380.0, 700.0, 3800.0 };
+        const double rk = std::clamp (relMs, 50.0, 3000.0);
+        double ts = logTable (rk, rx, ry, 6);
+        const double u = std::clamp (std::log (rk / 100.0) / std::log (5.0), 0.0, 1.0);   // 0 con el mando 0.1 s (una sola exponencial), 1 con 0.5 s o mas
+        const double kf = s.apKnee == 2 ? 0.52 : (s.apKnee == 1 ? 0.71 : 1.0);            // rodilla media / suave: cola mas corta (medido con 0.5 s)
+        ts *= std::pow (kf, u);
+        if (s.apOld)
+        {   // tipo old: cola mas corta, mas aun con ratios altos (medido con 0.5 s: ratio 2/4/10 -> x0.83/0.64/0.57; con 0.1 s x0.79)
+            static const double qx[] = { 2.0, 4.0, 10.0 }, qy[] = { 0.83, 0.64, 0.57 };
+            const double m5 = logTable (std::clamp (s.apRatio, 2.0, 10.0), qx, qy, 3);
+            ts *= std::pow (m5, u) * std::pow (0.79, 1.0 - u);
+        }
+        apTauS = ts * 0.001; apTauF = std::min (ts, s.apOld ? 30.0 : 40.0) * 0.001;
+        relMs = ts;
     }
     if (s.mode == SL)
     {   // medido: release 0.18 s -> ~32 ms, 0.36 s -> ~40 ms, 1.91 s -> ~0.9 s (constante de la exponencial)
@@ -578,6 +591,11 @@ inline Coefs makeCoefs (const Settings& s, double fs) noexcept
         relMs = s.slFast ? logTable (std::clamp (relMs, 100.0, 4000.0), rx, ry, 6) : logTable (std::clamp (relMs, 100.0, 4000.0), ux, uy, 4);
     }
     c.aR = std::exp (-1.0 / (std::max (1.0, relMs) * 0.001 * fs));
+    if (s.mode == AP)
+    {
+        c.dual = true; c.wFast = 0.25; c.aRf = std::exp (-1.0 / (apTauF * fs));
+        c.tauSlowBase = apTauS; c.k0 = 1.0; c.k1 = 0.0;
+    }
     c.holdSamples = (int) std::lround (std::max (0.0, s.holdMs) * 0.001 * fs);
     c.memCoef = 1.0 / (8.0 * fs);
 

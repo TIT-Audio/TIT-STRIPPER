@@ -150,15 +150,15 @@ void TitCompProcessor::processCore (juce::dsp::AudioBlock<float>& m, juce::dsp::
             for (int ch = 0; ch < numCh; ++ch)
                 rt.eq.process (sc.getChannelPointer ((size_t) ch), n, ch);
 
-    if (s.mode == AP && s.apThrust > 0)
+    if (s.mode == AP)
     {   // Thrust del compresor de bus API medido por frecuencia (D_frecuencias a 31.5 Hz..12 kHz con umbral bajo y ratio infinito, respecto a Normal): med = shelf +12.1 dB a 7.3 kHz y paso alto ~17 Hz; loud = shelf +16.4 dB a 4.8 kHz y shelf grave -16.5 dB a 87 Hz (+3.9 dB de ganancia)
         const auto thf = titc::apThrustFilter (s.apThrust, s.apOld, osFs);
-        apHs.set (thf.hs); apHp.set (thf.lo);
+        apHs.set (thf.hs); apHp.set (thf.lo); apEx1.set (thf.ex1); apEx2.set (thf.ex2);
         const float g = (float) std::pow (10.0, thf.gainDb / 20.0);
         for (int ch = 0; ch < numCh; ++ch)
         {
             float* d = sc.getChannelPointer ((size_t) ch);
-            apHs.process (d, n, ch); apHp.process (d, n, ch);
+            apHs.process (d, n, ch); apHp.process (d, n, ch); apEx1.process (d, n, ch); apEx2.process (d, n, ch);
             for (int i = 0; i < n; ++i) d[i] *= g;
         }
     }

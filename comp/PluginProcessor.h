@@ -74,7 +74,7 @@ private:
     int delayPos = 0;
     std::array<titc::Ballistics, 2> bal;
     std::array<titc::Timbre, 2> colorTimbre;
-    titq::Biquad apHs, apHp;   // filtro del detector de AP TIT (Thrust): shelf de agudos + paso alto
+    titq::Biquad apHs, apHp, apEx1, apEx2;   // filtro del detector de AP TIT (Thrust): shelf de agudos + paso alto
     titq::Biquad muHp, muHp1;   // filtro de sidechain de TIT MU: 2o orden + 1er orden (medido en un compresor variable-mu de referencia)
     std::array<double, 2> det { 0.0, 0.0 };
     std::array<double, 2> slRip { 0.0, 0.0 };   // SL TIT: parte rapida de la reduccion (el 3er armonico comprimiendo del original)
