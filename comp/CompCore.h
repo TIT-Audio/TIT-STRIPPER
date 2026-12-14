@@ -107,12 +107,25 @@ inline void constrain (Settings& s) noexcept
 // SL TIT: la ganancia en reposo (por debajo del umbral) del original cambia con el umbral y el ratio (medido con tonos de -60 dBFS):
 // ratio 2: +1.34 .. -3.01 dB para umbral -20 .. +10; el ratio la sube (tabla por umbral); a +10 vale -3.01 con cualquier ratio
 inline double logTable (double x, const double* xs, const double* ys, int n) noexcept;
+// SL TIT: ajuste fino del inicio de la reduccion segun umbral y ratio (medido en el plugin de referencia; se suma al umbral interno, dB)
+inline double slThrCorr (double thr, double ratio) noexcept
+{
+    const double u = std::clamp (thr, -20.0, 10.0);
+    double a;
+    if (u < -10.0)     a = 0.5 * (-10.0 - u) / 10.0;
+    else if (u < 0.0)  a = -0.5 * (u + 10.0) / 10.0;
+    else               a = -0.5;
+    const double wr = (ratio <= 2.0 && u > -10.0) ? 0.3 : 1.0;
+    double extra = 0.0;
+    if (u < -10.0 && ratio > 10.0) extra = 0.5 * (-10.0 - u) / 10.0 * std::clamp (std::log (ratio / 10.0) / std::log (10.0), 0.0, 1.0);
+    return a * wr + extra;
+}
 inline double slRestGain (double thr, double ratio) noexcept
 {
     static const double tx[] = { -20.0, -15.0, -10.0, -5.0, 0.0, 5.0, 10.0 };
     static const double g2[] = { 1.34, -0.32, -1.14, -1.67, -2.08, -2.47, -3.01 };
     static const double dx[] = { -20.0, -10.0, 0.0, 10.0 };
-    static const double dd[4][5] = { { -0.55, 0.0, 1.75, 2.82, 3.29 }, { -0.55, 0.0, 1.11, 1.89, 2.94 }, { -0.3, 0.0, 0.56, 0.95, 1.12 }, { 0.0, 0.0, 0.0, 0.0, 0.0 } };
+    static const double dd[4][5] = { { -0.55, 0.0, 1.75, 2.82, 4.39 }, { -0.55, 0.0, 1.11, 1.89, 2.90 }, { -0.3, 0.0, 0.56, 0.95, 1.45 }, { 0.0, 0.0, 0.0, 0.0, 0.0 } };
     static const double rx[] = { 1.5, 2.0, 4.0, 10.0, 100.0 };
     auto lerp = [&] (const double* y) noexcept
     {
@@ -240,7 +253,7 @@ inline void derive (Settings& s) noexcept
             s.thr = s.apThr - 23.7 + (s.apOld ? (s.apThrust == 2 ? -2.32 : (s.apThrust == 1 ? 0.24 : 0.38)) : (s.apThrust == 2 ? 0.87 : (s.apThrust == 1 ? 0.24 : 1.13))) - (s.apOld ? apOldThrShift (s.apRatio) - apOldRatioThrCorr (s.apRatio) : -apRatioThrCorr (s.apRatio));   // el filtro del detector (Thrust) aporta su ganancia a 1 kHz (0 / 0.23 / 5.0 dB)
             s.makeupDb = std::clamp (s.outParam, -24.0, 24.0) + apRestGain (s.apThr, s.apRatio, s.apOld); break;
         case SL:    // compresor del canal SSL medido: el inicio de la reduccion es -33 dBFS con el mando en -10 y sube 0.92 dB por dB de mando; Make Up 0..24 dB
-            s.thr = 0.92 * (s.slThr + 10.0) - 33.0; s.makeupDb = std::clamp (s.outParam, 0.0, 24.0) + slRestGain (s.slThr, s.slRatio); break;
+            s.thr = 0.92 * (s.slThr + 10.0) - 33.0 + slThrCorr (s.slThr, s.slRatio); s.makeupDb = std::clamp (s.outParam, 0.0, 24.0) + slRestGain (s.slThr, s.slRatio); break;
         default: break;
     }
 }
