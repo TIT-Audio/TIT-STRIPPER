@@ -133,7 +133,7 @@ inline double slRestGain (double thr, double ratio) noexcept
 inline double apRestGain (double thr, double ratio, bool old) noexcept
 {
     static const double tx[] = { -20.0, -10.0, 0.0, 10.0 };
-    static const double rx[] = { 1.5, 2.0, 4.0, 10.0, 100.0 };
+    static const double rx[] = { 1.5, 2.0, 4.0, 10.0, 100.0 }, rx7[] = { 1.5, 2.0, 3.0, 4.0, 6.0, 10.0, 100.0 };
     static const double gg[4][5] = { { 3.8, 4.65, 7.79, 9.58, 10.54 }, { 3.0, 3.59, 6.0, 7.38, 8.12 }, { 1.4, 1.97, 3.32, 4.09, 4.5 }, { 0.0, 0.0, 0.0, 0.0, 0.0 } };   // sobre el valor a +10
     const double u = std::clamp (thr, -20.0, 10.0);
     int k = 1; while (k < 3 && u > tx[k]) ++k;
@@ -142,9 +142,19 @@ inline double apRestGain (double thr, double ratio, bool old) noexcept
     for (int n = 0; n < 5; ++n) col[n] = (1.0 - w) * gg[k - 1][n] + w * gg[k][n];
     const double d = logTable (std::clamp (ratio, 1.5, 100.0), rx, col, 5);
     (void) old;   // medido: Type old tiene la misma ganancia en reposo que new (4.47 / 8.89 dB a -15 dB, ratio 2 / 10)
-    return -2.74 + d;
+    // ajuste medido con umbral -15 y ratio 1.5 / 3 / 6 (el original queda -1.54 / +0.09 / +0.44 dB respecto a la interpolacion); solo entre los umbrales -20 y -10, donde se midio
+    static const double cy[] = { -1.54, 0.0, 0.09, 0.0, 0.44, 0.0, 0.0 };
+    const double tri = std::max (0.0, 1.0 - std::abs (u + 15.0) / 5.0);
+    return -2.74 + d + tri * logTable (std::clamp (ratio, 1.5, 100.0), rx7, cy, 7);
 }
 
+// AP TIT, Type new: ajuste fino del umbral efectivo entre las posiciones del mando de ratio (medido con ratio 1.5 / 3 / 6, rodilla dura, Thrust med, umbral -15):
+// en 2 / 4 / 10 el modelo ya coincide; en las posiciones intermedias el original empieza a reducir algo mas tarde (+dB de umbral)
+inline double apRatioThrCorr (double ratio) noexcept
+{
+    static const double rx[] = { 1.5, 2.0, 3.0, 4.0, 6.0, 10.0, 100.0 }, cy[] = { 2.8, 0.0, 1.1, 0.0, 0.4, 0.0, 0.0 };
+    return logTable (std::clamp (ratio, 1.5, 100.0), rx, cy, 7);
+}
 // AP TIT, Type old: pendiente y desplazamiento de umbral medidos (rodilla dura, ratio 2 / 4 / 10), en funcion de u = 1 - 1/ratio
 inline double apOldSlope (double ratio) noexcept { return 0.1397 + 0.3525 * (1.0 - 1.0 / std::max (1.0, ratio)); }
 inline double apOldThrShift (double ratio) noexcept
@@ -156,17 +166,23 @@ inline double apOldThrShift (double ratio) noexcept
     const int k = u < ux[1] ? 1 : 2;
     return dy[k - 1] + (dy[k] - dy[k - 1]) * (u - ux[k - 1]) / (ux[k] - ux[k - 1]);
 }
+// AP TIT, Type old: ajuste fino del umbral efectivo entre posiciones del mando de ratio (medido a ratio 2 / 4 / 10 con umbral -15; +dB = empieza a reducir mas tarde)
+inline double apOldRatioThrCorr (double ratio) noexcept
+{
+    static const double rx[] = { 1.5, 2.0, 4.0, 10.0, 100.0 }, cy[] = { 1.17, 1.17, -1.0, 0.0, 0.0 };
+    return logTable (std::clamp (ratio, 1.5, 100.0), rx, cy, 5);
+}
 // AP TIT: desplazamiento de la reduccion por encima de la rodilla en rodilla media / suave (medido a ratio 2 / 4 / 10, Thrust med)
 inline double apKneeOffset (int knee, double ratio, bool old = false) noexcept
 {
     if (knee <= 0) return 0.0;
     const double u = 1.0 - 1.0 / std::clamp (ratio, 1.5, 100.0);
     const double ux[] = { 0.5, 0.75, 0.9 };
-    const double dm[] = { -1.05, -0.3, 0.2 }, ds[] = { -1.6, 0.2, 1.4 };
-    const double dso[] = { 0.2, -0.25, -0.7 };   // Type old, rodilla suave: correccion medida a ratio 2 / 10
+    const double dm[] = { -1.05, -0.05, 0.2 }, ds[] = { -1.6, 0.45, 1.4 };
+    const double dso[] = { 0.8, -0.5, -0.53 }, dmo[] = { 0.5, -0.25, 0.18 };   // Type old, rodilla suave / media: correccion medida a ratio 2 / 4 / 10
     const double* d = knee == 1 ? dm : ds;
     double add[3] = { 0, 0, 0 };
-    if (old && knee == 2) for (int i = 0; i < 3; ++i) add[i] = dso[i];
+    if (old) for (int i = 0; i < 3; ++i) add[i] = knee == 2 ? dso[i] : dmo[i];
     if (u <= ux[0]) return d[0] + add[0];
     if (u >= ux[2]) return d[2] + add[2];
     const int k = u < ux[1] ? 1 : 2;
@@ -221,7 +237,7 @@ inline void derive (Settings& s) noexcept
         case DXX:   // compresor VCA de referencia medido: Threshold en dBFS directo (knob .01..3 V: -58.3..-8.7 dBFS, 1 = -18.26); Output Gain -20..+20
             s.makeupDb = std::clamp (s.outParam, -20.0, 20.0); break;
         case AP:    // compresor de bus API medido: umbral efectivo = mando - 23.7 dB; Thrust filtra el detector (normal plano; med y loud realzan agudos y cortan graves), Type old 3.8 dB; Output -24..+24
-            s.thr = s.apThr - 23.7 + (s.apOld ? (s.apThrust == 2 ? -2.32 : (s.apThrust == 1 ? 0.24 : 0.38)) : (s.apThrust == 2 ? 0.87 : (s.apThrust == 1 ? 0.24 : 1.13))) - (s.apOld ? apOldThrShift (s.apRatio) : 0.0);   // el filtro del detector (Thrust) aporta su ganancia a 1 kHz (0 / 0.23 / 5.0 dB)
+            s.thr = s.apThr - 23.7 + (s.apOld ? (s.apThrust == 2 ? -2.32 : (s.apThrust == 1 ? 0.24 : 0.38)) : (s.apThrust == 2 ? 0.87 : (s.apThrust == 1 ? 0.24 : 1.13))) - (s.apOld ? apOldThrShift (s.apRatio) - apOldRatioThrCorr (s.apRatio) : -apRatioThrCorr (s.apRatio));   // el filtro del detector (Thrust) aporta su ganancia a 1 kHz (0 / 0.23 / 5.0 dB)
             s.makeupDb = std::clamp (s.outParam, -24.0, 24.0) + apRestGain (s.apThr, s.apRatio, s.apOld); break;
         case SL:    // compresor del canal SSL medido: el inicio de la reduccion es -33 dBFS con el mando en -10 y sube 0.92 dB por dB de mando; Make Up 0..24 dB
             s.thr = 0.92 * (s.slThr + 10.0) - 33.0; s.makeupDb = std::clamp (s.outParam, 0.0, 24.0) + slRestGain (s.slThr, s.slRatio); break;
@@ -408,6 +424,14 @@ inline double gainReductionDb (double x, const Settings& s) noexcept
         else if (r <= 4.0)  { const double u = std::log (r / 2.0) / std::log (2.0);  gr = (1.0 - u) * tab (g2) + u * tab (g4); }
         else if (r <= 10.0) { const double u = std::log (r / 4.0) / std::log (2.5);  gr = (1.0 - u) * tab (g4) + u * tab (g10); }
         else                { const double u = std::log (r / 10.0) / std::log (10.0); gr = (1.0 - u) * tab (g10) + u * tab (gInf); }
+        if (s.slFast)
+        {   // con Fast Attack el original reduce algo mas incluso en regimen estable (medido con ratio 4, umbral -10: +0.45 / 1.04 / 1.48 / 1.88 / 2.04 dB a 3 / 9 / 15 / 21 / 27 dB sobre el inicio)
+            static const double fx[] = { 0.0, 3.0, 9.0, 15.0, 21.0, 27.0, 60.0 }, fy[] = { 0.0, 0.45, 1.04, 1.48, 1.88, 2.04, 2.6 };
+            int k = 1; while (k < 6 && over > fx[k]) ++k;
+            const double extra = fy[k - 1] + (std::min (over, fx[6]) - fx[k - 1]) / (fx[k] - fx[k - 1]) * (fy[k] - fy[k - 1]);
+            const double g4o = tab (g4);
+            gr += extra * (g4o > 0.05 ? std::clamp (gr / g4o, 0.0, 1.5) : 1.0);
+        }
         return std::clamp (gr, 0.0, std::max (0.0, s.range));
     }
     double R = std::max (1.0, s.ratio);
@@ -502,8 +526,9 @@ inline Coefs makeCoefs (const Settings& s, double fs) noexcept
     }
     if (s.mode == AP)
     {   // API-2500 medido (umbral -15, ratio 4): mando 0.03/0.1/0.3/1/3/10/30 ms -> constante 1.4/2/4/10/22/30/55 ms
-        static const double ax[] = { 0.03, 0.1, 0.3, 1.0, 3.0, 10.0, 30.0 }, ay[] = { 1.4, 2.0, 4.0, 10.0, 22.0, 30.0, 55.0 };
+        static const double ax[] = { 0.03, 0.1, 0.3, 1.0, 3.0, 10.0, 30.0 }, ay[] = { 1.4, 2.0, 4.0, 10.0, 17.0, 30.0, 55.0 };   // el valor de 3 ms se ajusto con un salto a -6 dBFS (antes 22)
         atkMs = logTable (std::clamp (s.attackMs, 0.03, 30.0), ax, ay, 7);
+        if (s.apOld) atkMs *= 0.45;   // Type old: el ataque llega a su valor final ~2 veces mas deprisa (medido con ataque 0.1 y 3 ms)
     }
     if (fet)
     {   // FET medido (Rev E): del mando mas rapido al mas lento la reduccion llega al 63 % en ~0.15 ms .. ~3 ms
@@ -530,6 +555,7 @@ inline Coefs makeCoefs (const Settings& s, double fs) noexcept
     {   // API-2500 medido (umbral -14.7, ratio 4, ataque 1 ms): mando 0.05/0.1/0.2/0.5/1/3 s -> constante 18/40/60/300/550/3000 ms
         static const double rx[] = { 50.0, 100.0, 200.0, 500.0, 1000.0, 3000.0 }, ry[] = { 18.0, 40.0, 60.0, 300.0, 550.0, 3000.0 };
         relMs = logTable (std::clamp (relMs, 50.0, 3000.0), rx, ry, 6);
+        if (s.apOld) relMs *= 0.7;   // Type old: release algo mas rapido (medido con release 0.1 y 0.5 s)
     }
     if (s.mode == SL)
     {   // medido: release 0.18 s -> ~32 ms, 0.36 s -> ~40 ms, 1.91 s -> ~0.9 s (constante de la exponencial)
