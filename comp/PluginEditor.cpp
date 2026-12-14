@@ -742,10 +742,6 @@ void TitCompEditor::paintKnee (juce::Graphics& g)
         g.reduceClipRegion (plot.toNearestInt());
         g.setColour (kPink.withAlpha (0.25f)); g.strokePath (c, juce::PathStrokeType (6.f * s));
         g.setColour (kPink2);                  g.strokePath (c, juce::PathStrokeType (2.f * s));
-        // punto vivo: nivel de entrada y salida actuales
-        const float signedGr = proc.grIsBoost.load() ? -grShown : grShown;
-        const auto live = kneeToXY (inShown, inShown - signedGr);
-        g.setColour (juce::Colours::white); g.fillEllipse (live.x - 3.f * s, live.y - 3.f * s, 6.f * s, 6.f * s);
     }
     // asas
     std::array<juce::Point<float>, 4> hp; std::array<bool, 4> av;
@@ -760,6 +756,13 @@ void TitCompEditor::paintKnee (juce::Graphics& g)
         g.setColour (kPink2);
         if (i == 0 || i == 3) g.drawEllipse (hp[(size_t) i].x - r, hp[(size_t) i].y - r, 2 * r, 2 * r, 1.5f);
         else                  g.drawRect (hp[(size_t) i].x - r, hp[(size_t) i].y - r, 2 * r, 2 * r, 1.5f);
+    }
+    {   // punto vivo (nivel de entrada y salida actuales): encima de todo (blanco), para que se vea tambien sobre la recta sin compresion
+        const float signedGr = proc.grIsBoost.load() ? -grShown : grShown;
+        const auto live = kneeToXY (inShown, inShown - signedGr);
+        juce::Graphics::ScopedSaveState keep (g);
+        g.reduceClipRegion (kneeArea().toNearestInt());
+        g.setColour (juce::Colours::white); g.fillEllipse (live.x - 4.f * s, live.y - 4.f * s, 8.f * s, 8.f * s);
     }
 }
 
