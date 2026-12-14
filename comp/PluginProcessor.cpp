@@ -86,7 +86,8 @@ void TitCompProcessor::prepareToPlay (double sampleRate, int)
     det = { 0.0, 0.0 }; slRip = { 0.0, 0.0 }; opRip = { 0.0, 0.0 }; opRip2 = { 0.0, 0.0 }; opRipS = { 0.0, 0.0 }; xLp = { 0.0, 0.0 };
     for (auto& pe : peakEst) pe.reset();
     scBuf.setSize (2, kChunk);
-    for (auto& v : eqDry) v.assign (4096, 0.f);
+    for (auto& v : dryRing) v.assign (kRing, 0.f);
+    dryPos = 0; lastGmix = 1.f;
     lsnBuf.assign (4096, 0.f);
     lastOutGain = juce::Decibels::decibelsToGain (P (apvts, "out"));
     lastAutoGain = 1.f; agIn = agOut = agDb = 0.0;
@@ -147,7 +148,7 @@ void TitCompProcessor::processCore (juce::dsp::AudioBlock<float>& m, juce::dsp::
     const int numCh = (int) m.getNumChannels();
     const double osFs = currentSampleRate.load() * osFactor;
 
-    // EQ del sidechain (solo afecta a la detección): ST (L y R juntos) -> L / R por separado -> M / S; EQ Mix mezcla con la señal sin EQ
+    // EQ del sidechain (solo afecta a la detección): ST (L y R juntos) -> L / R por separado -> M / S
     bool pageLsn = false;
     {
         auto pageActive = [this] (int pg) { for (auto& rt : bands[(size_t) pg]) if (rt.active) return true; return false; };
@@ -158,10 +159,6 @@ void TitCompProcessor::processCore (juce::dsp::AudioBlock<float>& m, juce::dsp::
         if (n > (int) lsnBuf.size()) lsn = 0;
         if (aSt || aL || aR || aM || aS || lsn != 0)
         {
-            const float eqMix = juce::jlimit (0.f, 1.f, P (apvts, "eqmix") * 0.01f);
-            const bool canDry = n <= (int) eqDry[0].size();
-            const bool needDry = eqMix < 0.9999f && canDry;
-            if (needDry) for (int ch = 0; ch < numCh && ch < 2; ++ch) std::copy_n (sc.getChannelPointer ((size_t) ch), n, eqDry[(size_t) ch].data());
             auto run = [&] (int pg, int ch) { for (auto& rt : bands[(size_t) pg]) if (rt.active) rt.eq.process (sc.getChannelPointer ((size_t) ch), n, ch); };
             if (aSt) for (int ch = 0; ch < numCh; ++ch) run (0, ch);
             if (aL) run (1, 0);
@@ -184,12 +181,6 @@ void TitCompProcessor::processCore (juce::dsp::AudioBlock<float>& m, juce::dsp::
                 if (lsn == 3) std::copy_n (sc.getChannelPointer (0), n, lsnBuf.data());
             }
             pageLsn = lsn != 0;
-            if (needDry)
-                for (int ch = 0; ch < numCh && ch < 2; ++ch)
-                {
-                    float* d = sc.getChannelPointer ((size_t) ch); const float* w0 = eqDry[(size_t) ch].data();
-                    for (int i = 0; i < n; ++i) d[i] = w0[i] + eqMix * (d[i] - w0[i]);
-                }
         }
     }
 
@@ -340,6 +331,14 @@ void TitCompProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     }
     analyzerPre.push (main.getReadPointer (0), numCh > 1 ? main.getReadPointer (1) : main.getReadPointer (0), total);
 
+    // Mix general: guardo la entrada para mezclarla al final con la salida (la entrada se retrasa lo mismo que la latencia del plugin)
+    const int dryCh = std::min (numCh, 2);
+    for (int ch = 0; ch < dryCh; ++ch)
+    {
+        const float* r = main.getReadPointer (ch); auto& rb = dryRing[(size_t) ch];
+        for (int i = 0; i < total; ++i) rb[(size_t) ((dryPos + i) & (kRing - 1))] = r[i];
+    }
+
     Settings s = readSettings();
     // potencia media de entrada (suavizada ~2 s): para Autogain y para Auto Threshold
     const double fsHost = currentSampleRate.load();
@@ -437,6 +436,23 @@ void TitCompProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         if (std::abs (ag1 - lastAutoGain) > 1.0e-6f || std::abs (ag1 - 1.f) > 1.0e-6f)
             main.applyGainRamp (0, total, lastAutoGain, ag1);
         lastAutoGain = ag1;
+    }
+
+    {   // Mix general: 0 = senal sin pasar por el compresor, 100 = solo la procesada
+        const float gm = juce::jlimit (0.f, 1.f, P (apvts, "gmix") * 0.01f);
+        if (gm < 0.9999f || lastGmix < 0.9999f)
+            for (int ch = 0; ch < dryCh; ++ch)
+            {
+                float* w = main.getWritePointer (ch); const auto& rb = dryRing[(size_t) ch];
+                for (int i = 0; i < total; ++i)
+                {
+                    const float g = lastGmix + (gm - lastGmix) * (float) (i + 1) / (float) total;
+                    const float dry = rb[(size_t) ((dryPos + i - lastLatency) & (kRing - 1))];
+                    w[i] = dry + g * (w[i] - dry);
+                }
+            }
+        lastGmix = gm;
+        dryPos = (dryPos + total) & (kRing - 1);
     }
 
     {

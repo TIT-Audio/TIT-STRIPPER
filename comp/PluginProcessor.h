@@ -67,7 +67,9 @@ private:
                       const titc::Settings& s, bool listen, float mix, double lookMs);
 
     std::array<std::array<BandRt, titc::kNumBands>, titc::kNumPages> bands;   // paginas ST, L, R, M, S
-    std::array<std::vector<float>, 2> eqDry;
+    static constexpr int kRing = 1 << 16;
+    std::array<std::vector<float>, 2> dryRing;   // entrada reciente (para el Mix general)
+    int dryPos = 0; float lastGmix = 1.f;
     std::vector<float> lsnBuf;   // senal de la pagina del EQ que se escucha (L, R, M o S)
     std::array<std::unique_ptr<juce::dsp::Oversampling<float>>, 3> osMain, osSc;
     int currentOs = 0, osFactor = 1, lastLatency = -1;

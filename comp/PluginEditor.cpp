@@ -117,7 +117,7 @@ TitCompEditor::TitCompEditor (TitCompProcessor& p) : AudioProcessorEditor (&p), 
     eqMixKnob.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
     eqMixKnob.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     eqMixKnob.setPopupDisplayEnabled (true, true, this);
-    eqMixKnob.setTooltip (tr ("Mix del EQ del sidechain (0% = sin EQ, 100% = EQ completo)", "Sidechain EQ mix (0% = no EQ, 100% = full EQ)"));
+    eqMixKnob.setTooltip (tr ("Mix general: 0% = senal sin pasar por TIT COMP, 100% = solo la senal procesada", "Overall mix: 0% = signal bypassing TIT COMP, 100% = processed signal only"));
     addAndMakeVisible (eqMixKnob);
     eqLsnBtn.setTooltip (tr ("Escuchar lo que pasa en esta pagina (L, R, M o S) tras su EQ", "Listen to this page (L, R, M or S) after its EQ"));
     addAndMakeVisible (eqLsnBtn);
@@ -156,7 +156,7 @@ TitCompEditor::TitCompEditor (TitCompProcessor& p) : AudioProcessorEditor (&p), 
     osAtt     = std::make_unique<ComboAtt>  (proc.apvts, "os", osBox);
     modeAtt   = std::make_unique<ComboAtt>  (proc.apvts, "mode", modeBox);
     scSrcAtt  = std::make_unique<ComboAtt>  (proc.apvts, "scsrc", scSrcBox);
-    eqMixAtt  = std::make_unique<SliderAtt> (proc.apvts, "eqmix", eqMixKnob);
+    eqMixAtt  = std::make_unique<SliderAtt> (proc.apvts, "gmix", eqMixKnob);
     dbAtt     = std::make_unique<ComboAtt>  (proc.apvts, "dbrange", dbBox);
     listenAtt = std::make_unique<ButtonAtt> (proc.apvts, "sclisten", listenBtn);
     autoAtt   = std::make_unique<ButtonAtt> (proc.apvts, "autorel", autoBtn);
