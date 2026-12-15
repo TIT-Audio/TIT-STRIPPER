@@ -25,8 +25,8 @@ Factory start: Gate and Comp off, EQ on (no bands, transparent), order Gate > Co
 
 ## Modules
 - **Gate/Expander**: threshold, range (up to 90 dB), ratio (1:1 to infinity = hard gate), attack, hold, release, hysteresis, lookahead (up to 10 ms), high-pass and low-pass detection filters with slopes from 6 to 96 dB/oct, 3-band graphic EQ with spectrum analyser, stereo link, internal/external sidechain and **SC Listen**. Curve display with the working point and a reduction meter.
-- **TIT COMP**: modes Clean, VCA, FET, FET B, TUBE, FAIR, MU, DXX, DIGITAL, UPWARD, SL and AP, each with its own measured saturation and colour (no switch), plus Autogain, Auto Threshold, A/B, undo/redo, a sidechain EQ with RTA or FFT meter and an editable knee graph (no text on it). FAIR starts with Input Gain at 0 and Time Constant 1. See the TIT-COMP repository.
-- **TIT Q**: 32 dynamic bands, spectral dynamics (SP), character bands and minimum / linear / mixed phase. See the TIT-Q repository.
+- **TIT COMP**: modes Clean, VCA, FET, FET B, TUBE, FAIR, MU, DXX, DIGITAL, UPWARD, SL and AP, each with its own measured saturation and colour (no switch), plus an **Input** knob (-20 to +20 dB, before everything; Autogain listens before it, Auto Threshold after it), Autogain, Auto Threshold, A/B, undo/redo, a sidechain EQ with RTA or FFT meter and an editable knee graph (no text on it). FAIR starts with Input Gain at 0 and Time Constant 1. See the TIT-COMP repository.
+- **TIT Q**: 32 dynamic bands (gain and dynamic range up to ±30 dB), spectral dynamics (SP) with a level line on the THR knobs, character bands, mouse-wheel slope on Low/High Cut and minimum / linear / mixed phase. See the TIT-Q repository.
 
 ## Install
 Download the latest build from *Actions* → artifact `TITSTRIPPER-all`, copy `TIT STRIPPER.vst3` to your VST3 folder and rescan in your DAW.
