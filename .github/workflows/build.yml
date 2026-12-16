@@ -37,6 +37,9 @@ jobs:
           - { id: linux,     os: ubuntu-22.04 }
           # macOS: una sola máquina (GitHub casi nunca da la de Apple Silicon). Compila universal (arm64 + x86_64) y el paso "Check architectures" comprueba que el binario trae las dos.
           - { id: mac-intel, os: macos-15 }
+          - { id: mac-arm14, os: macos-14 }
+          - { id: mac-x86,   os: macos-15-intel }
+          - { id: mac-latest, os: macos-latest }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     # un fallo de macOS (p. ej. falta de máquinas de GitHub) no tumba el resto del flujo
