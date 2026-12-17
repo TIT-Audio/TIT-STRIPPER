@@ -102,6 +102,15 @@ int main()
         std::printf ("densidad 0: %.1f dB, densidad 100: %.1f dB\n", ch[0], ch[1]);
         CHECK (ch[0] <= ch[1] + 0.01, "densidad baja debe actuar sobre una zona mas ancha");
     }
+    // 8) zona copiada de una curva con hueco en los medios (tipo BOOBTEC): el peso sigue el hueco, un shelf simple no llegaria
+    {
+        SpBand sb; sb.active = true; sb.shape = 1; sb.freq = 100.0; sb.curveW = true; sb.cwBlend = 1.0;
+        for (int k = 0; k < SpBand::kCw; ++k) { const double f = 20.0 * std::pow (1000.0, k / 95.0); sb.cw[k] = (float) std::exp (-std::pow (std::log2 (f / 500.0), 2.0)); }
+        SpBand sh = sb; sh.curveW = false;
+        const double wc = SpectralEngine::zoneWeight (sb, 500.0), ws = SpectralEngine::zoneWeight (sh, 500.0), wf = SpectralEngine::zoneWeight (sb, 10000.0);
+        std::printf ("zona de curva: 500 Hz %.2f (shelf %.2f), 10 kHz %.2f\n", wc, ws, wf);
+        CHECK (wc > 0.95 && ws < 0.05 && wf < 0.01, "el peso del SP debe seguir la curva (hueco de medios)");
+    }
     std::printf (fails ? "HAY FALLOS\n" : "Todas las pruebas de SP han pasado.\n");
     return fails ? 1 : 0;
 }

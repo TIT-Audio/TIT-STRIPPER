@@ -5,6 +5,29 @@
 #include "PluginProcessor.h"
 
 // Caja compacta de las secciones Dynamic / SP: sin flecha, texto centrado y corto. Con 2 opciones, un clic alterna entre ellas (no abre lista)
+// Numerito de ganancia del Solo (dB): rueda del raton o escribir; de -30 a +30 dB
+class SoloGainLabel : public juce::Label
+{
+public:
+    std::function<void (double)> onWheelDb;     // paso en dB por cada muesca de la rueda
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) override
+    {
+        const double d = (double) (w.deltaY != 0.f ? w.deltaY : 0.f);
+        if (onWheelDb && d != 0.0) onWheelDb ((d > 0 ? 1.0 : -1.0) * (w.isSmooth ? juce::jmax (0.1, std::abs (d) * 3.0) : 1.0));
+    }
+    void paint (juce::Graphics& g) override
+    {
+        const auto r = getLocalBounds().toFloat().reduced (0.5f);
+        g.setColour (juce::Colour (0xff10040b)); g.fillRoundedRectangle (r, 4.f);
+        g.setColour (juce::Colour (0xffff3fb0).withAlpha (isMouseOver() ? 0.95f : 0.6f)); g.drawRoundedRectangle (r, 4.f, 1.f);
+        if (! isBeingEdited())
+        {
+            g.setColour (juce::Colours::white); g.setFont (juce::Font (juce::FontOptions (r.getHeight() * 0.6f, juce::Font::bold)));
+            g.drawFittedText (getText(), getLocalBounds().reduced (2, 0), juce::Justification::centred, 1, 0.7f);
+        }
+    }
+};
+
 class CompactBox : public juce::ComboBox
 {
 public:
@@ -232,6 +255,8 @@ private:
     juce::TextButton undoBtn { "Undo" }, redoBtn { "Redo" }, abBtn { "A" }, abCopyBtn { "A>B" };
     juce::ToggleButton agBtn { "Auto Gain" };
     std::unique_ptr<ButtonAtt> agAtt;
+    SoloGainLabel soloGainLbl;          // ganancia del Solo en dB (-30..+30)
+    void setSoloGainDb (double db);
     juce::ToggleButton onBtn { "On" }, soloBtn { "Solo" }, dynBtn { "Dynamic" }, spBtn { "SP" }, freeBtn { "Free" }, spFreeBtn { "Free" }, spTiltBtn { "Tilt" };
     juce::TextButton deleteBtn { "Delete" };
     juce::TextButton typeBtn, prevBtn { "<" }, nextBtn { ">" };   // barra de la banda: forma (menu de curvas), banda anterior/siguiente
@@ -276,6 +301,7 @@ private:
     int dragBand = -1;
     // selección con recuadro (arrastrar en una zona vacía) y selección múltiple (Mayús/Ctrl + clic en un nodo)
     int histTick = 0;
+    double uiHz = 30.0;                 // fotogramas por segundo de la interfaz (30 o 60, ajuste "fps"); los tiempos de las animaciones salen de este valor
     // anchura estéreo y lookahead, piano y "spectrum grab"
     juce::Slider widthSlider, laSlider;
     juce::Label widthLbl, laLbl;

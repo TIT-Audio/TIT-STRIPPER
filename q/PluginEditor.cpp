@@ -90,6 +90,7 @@ public:
         label (lblAnView,  tr ("Señales del analizador", "Analyzer signals"));
         label (lblAnSc,    tr ("Ver el sidechain externo", "Show the external sidechain"));
         label (lblStartDb, tr ("Escala de dB al arrancar", "dB scale at startup"));
+        label (lblFps,     tr ("Fotogramas por segundo de la interfaz", "Interface frames per second"));
         label (lblGrow,    tr ("Escala de dB al arrastrar una banda", "dB scale when dragging a band"));
         label (lblHzMin,   tr ("Frecuencia mínima de la gráfica (Hz)", "Graph minimum frequency (Hz)"));
         label (lblHzMax,   tr ("Frecuencia máxima de la gráfica (Hz)", "Graph maximum frequency (Hz)"));
@@ -179,7 +180,10 @@ public:
         anScBox.addItem (tr ("No", "No"), 1); anScBox.addItem (tr ("Sí: ver las colisiones con la entrada de sidechain (por defecto)", "Yes: see collisions with the sidechain input (default)"), 2);
         anScBox.setSelectedId (TitQProcessor::settingInt ("specSc", 1) == 1 ? 2 : 1, juce::dontSendNotification);
         anScBox.onChange = [this] { const int v = anScBox.getSelectedId() - 1; proc.specScOn.store (v == 1); TitQProcessor::setSettingInt ("specSc", v); };
-        for (auto* c : { &meterBox, &startDbBox, &growBox, &anViewBox, &anScBox }) addAndMakeVisible (*c);
+        fpsBox.addItem (tr ("30 (menos procesador, por defecto)", "30 (less CPU, default)"), 1); fpsBox.addItem (tr ("60 (mas suave)", "60 (smoother)"), 2);
+        fpsBox.setSelectedId (TitQProcessor::settingInt ("fps", 30) == 60 ? 2 : 1, juce::dontSendNotification);
+        fpsBox.onChange = [this] { TitQProcessor::setSettingInt ("fps", fpsBox.getSelectedId() == 2 ? 60 : 30); };
+        for (auto* c : { &meterBox, &startDbBox, &growBox, &anViewBox, &anScBox, &fpsBox }) addAndMakeVisible (*c);
         // ---- colores de las sombras dinámicas (como TIT MB) ----
         label (lblColMode, tr ("Color de la sombra de cada banda", "Colour of each band's shadow"));
         label (lblColors,  tr ("Color de cada banda", "Colour of each band"));
@@ -453,6 +457,7 @@ private:
             row (lblHzMax,   hzMaxBox);
             head (tr ("General", "General"));
             row (lblAg,      agBox);
+            row (lblFps,     fpsBox);
             row (lblLang,    langBox);
         }
         else if (tab == 1)
@@ -568,8 +573,8 @@ private:
     std::vector<std::pair<int, juce::String>> heads;
     juce::Array<juce::File> files;
 
-    juce::ComboBox anViewBox, anScBox;
-    juce::Label lblAnView, lblAnSc;
+    juce::ComboBox anViewBox, anScBox, fpsBox;
+    juce::Label lblAnView, lblAnSc, lblFps;
     juce::ComboBox presetBox, newTypeBox, bandBox, meterBox, startDbBox, growBox, colModeBox, agBox, langBox, hzMinBox, hzMaxBox;
     juce::TextButton colBtn[titq::kNumBands], rngBtn[6];
     juce::TextEditor rngFrom[6], rngTo[6];
@@ -858,6 +863,15 @@ TitQEditor::TitQEditor (TitQProcessor& p) : AudioProcessorEditor (&p), proc (p)
     };
     groupApply (onBtn, "on"); groupApply (soloBtn, "solo"); groupApply (dynBtn, "dyn"); groupApply (spBtn, "sp");
     addAndMakeVisible (typeBox); addAndMakeVisible (onBtn); addAndMakeVisible (soloBtn); addAndMakeVisible (dynBtn); addAndMakeVisible (spBtn);
+    // ganancia de escucha del solo (dB): rueda del raton o escribir el valor; de -30 a +30 dB
+    soloGainLbl.setEditable (false, true, false);
+    soloGainLbl.setJustificationType (juce::Justification::centred);
+    soloGainLbl.setTooltip (tr ("Ganancia del Solo (dB): solo cambia el volumen de la escucha. Rueda del raton o doble clic para escribir (de -30 a +30)", "Solo gain (dB): only changes the listening level. Mouse wheel or double-click to type (-30 to +30)"));
+    soloGainLbl.onWheelDb = [this] (double d) { setSoloGainDb (proc.soloGainDb.load() + d); };
+    soloGainLbl.onEditorShow = [this] { if (auto* e = soloGainLbl.getCurrentTextEditor()) { e->setText (juce::String ((double) proc.soloGainDb.load(), 1), false); e->selectAll(); } };
+    soloGainLbl.onTextChange = [this] { setSoloGainDb (soloGainLbl.getText().retainCharacters ("-+.,0123456789").replaceCharacter (',', '.').getDoubleValue()); };
+    addAndMakeVisible (soloGainLbl);
+    setSoloGainDb ((double) proc.soloGainDb.load());
     spBtn.setTooltip (tr ("SP = dinamica espectral: reduce solo las frecuencias de la banda que sobresalen (anade latencia mientras se use)", "SP = spectral dynamics: reduces only the frequencies of the band that stick out (adds latency while in use)"));
     addAndMakeVisible (scSrcBox); addAndMakeVisible (dirBox); addAndMakeVisible (freeBtn);
     spDirBox.addItemList (juce::StringArray { "SP Comp", "SP Exp" }, 1);
@@ -981,7 +995,8 @@ TitQEditor::TitQEditor (TitQProcessor& p) : AudioProcessorEditor (&p), proc (p)
     getConstrainer()->setFixedAspectRatio (1100.0 / 614.0);
     setSize (1320, 737);
     for (auto* c : getChildren()) c->setBufferedToImage (true);   // los mandos y cajas se guardan como imagen (ver TIT Q)
-    startTimerHz (60);
+    uiHz = TitQProcessor::settingInt ("fps", 30) == 60 ? 60.0 : 30.0;
+    startTimerHz ((int) uiHz);
 }
 
 TitQEditor::~TitQEditor()
@@ -1446,7 +1461,7 @@ void TitQEditor::layoutPanel()
 
     for (int i = 0; i < kNumKnobs; ++i) { knobs[(size_t) i].l.setVisible (false); { auto cap = knobCaption (i); if (k2[i] || k3[i]) cap = shortCaption (i); knobs[(size_t) i].l.setText (cap, juce::dontSendNotification); } }
     if (boobHigh) { knobs[kQ].l.setText (tr ("Ancho", "Bandwidth"), juce::dontSendNotification); knobs[kSlope].l.setText ("Attit Sel", juce::dontSendNotification); }
-    juce::Component* const panelComps[] = { &typeBtn, &onBtn, &soloBtn, &dynBtn, &spBtn, &chBox, &prevBtn, &nextBtn, &bandBtn, &closeBtn, &slopeBox, &expandBtn, &spTab, &dyTab,
+    juce::Component* const panelComps[] = { &typeBtn, &onBtn, &soloBtn, &soloGainLbl, &dynBtn, &spBtn, &chBox, &prevBtn, &nextBtn, &bandBtn, &closeBtn, &slopeBox, &expandBtn, &spTab, &dyTab,
                                             &scSrcBox, &dirBox, &freeBtn, &spDirBox, &spSrcBox, &spFreeBtn, &spTiltBtn, &autoRelBtn, &autoThrBtn, &spAutoThrBtn, &spAutoRelBtn };
     for (auto* c : panelComps) c->setVisible (false);
     for (auto& k : knobs) k.s.setVisible (false);
@@ -1500,7 +1515,7 @@ void TitQEditor::layoutPanel()
     nextBtn.setBounds (xr - S (22), ty, S (22), th); xr -= S (22) + gp;
     bandBtn.setBounds (xr - S (60), ty, S (60), th); xr -= S (60) + gp;
     prevBtn.setBounds (xr - S (22), ty, S (22), th);
-    for (auto* c : { (juce::Component*) &typeBtn, (juce::Component*) &onBtn, (juce::Component*) &soloBtn, (juce::Component*) &chBox,
+    for (auto* c : { (juce::Component*) &typeBtn, (juce::Component*) &onBtn, (juce::Component*) &soloBtn, (juce::Component*) &soloGainLbl, (juce::Component*) &chBox,
                      (juce::Component*) &prevBtn, (juce::Component*) &nextBtn, (juce::Component*) &bandBtn, (juce::Component*) &closeBtn })
         c->setVisible (true);
     dynBtn.setVisible (! noGain); spBtn.setVisible (! noGain);
@@ -1512,6 +1527,7 @@ void TitQEditor::layoutPanel()
     typeBtn.setBounds (px + pad, my + S (32), leftW, S (22));
     slopeBox.setBounds (px + pad, my + S (58), leftW, S (22));
     chBox.setBounds (px + pad, my + S (84), leftW, S (22));
+    soloGainLbl.setBounds (px + pad, my + S (108), leftW, S (16));
 
     const int areaH = S (66);
     int kx = px + pad + leftW + S (8) + juce::jmax (0, (Wmain - (pad + leftW + S (8) + knobsW + pad)) / 2);   // los mandos principales quedan centrados
@@ -1859,6 +1875,13 @@ void TitQEditor::setBoobtecFreqKnob (int mode)
     }
 }
 
+void TitQEditor::setSoloGainDb (double db)
+{
+    db = juce::jlimit (-30.0, 30.0, std::round (db * 10.0) / 10.0);
+    proc.soloGainDb.store ((float) db);
+    soloGainLbl.setText ("Solo " + juce::String (db > 0.0 ? "+" : "") + juce::String (db, 1), juce::dontSendNotification);
+}
+
 void TitQEditor::timerCallback()
 {
     PerfScope perfT (gTimer); perfTick (false, (int) proc.currentSampleRate.load());
@@ -1868,7 +1891,7 @@ void TitQEditor::timerCallback()
         if (! animPanel) { shownL = targetL; shownR = targetR; }
         else
         {
-            const double k = 1.0 - std::exp (-(1000.0 / 60.0) / 55.0);
+            const double k = 1.0 - std::exp (-(1000.0 / uiHz) / 55.0);
             shownL += (targetL - shownL) * k; shownR += (targetR - shownR) * k;
             if (std::abs (targetL - shownL) <= 0.5) shownL = targetL;
             if (std::abs (targetR - shownR) <= 0.5) shownR = targetR;
@@ -1877,7 +1900,7 @@ void TitQEditor::timerCallback()
     }
     if (holdBand >= 0 && hoverNode < 0 && editKnob < 0 && juce::Time::getMillisecondCounter() >= holdUntil)
     { holdBand = -1; repaint (displayArea().toNearestInt().expanded (4)); }
-    if (++histTick >= 6) { histTick = 0; proc.historyPoll(); }
+    if (++histTick >= (int) (uiHz / 10.0)) { histTick = 0; proc.historyPoll(); }
     undoBtn.setEnabled (proc.canUndo()); redoBtn.setEnabled (proc.canRedo());
     { const juce::String t = proc.abSlot() == 0 ? "A" : "B", c = proc.abSlot() == 0 ? "A>B" : "B>A";
       if (abBtn.getButtonText() != t) abBtn.setButtonText (t);
@@ -1929,7 +1952,7 @@ void TitQEditor::timerCallback()
 
     if (std::abs (gShown - gScale) > 1.0e-3)
     {   // la escala visible se acerca a la objetivo con suavidad (60 fotogramas/s): nada de saltos al subir o bajar
-        gShown += (gScale - gShown) * (1.0 - std::exp (-(1000.0 / 60.0) / (juce::jmax (20, animMs) / 3.0)));   // llega al ~95 % en animMs
+        gShown += (gScale - gShown) * (1.0 - std::exp (-(1000.0 / uiHz) / (juce::jmax (20, animMs) / 3.0)));   // llega al ~95 % en animMs
         if (std::abs (gShown - gScale) < 0.02) gShown = gScale;
         curveDirty = true;
     }
@@ -1942,7 +1965,7 @@ void TitQEditor::timerCallback()
     osBox.setEnabled (! linear);
     lpqBox.setEnabled (linear);
 
-    if ((tick & 1) == 0 || cacheSteps < 2)
+    if ((tick % (int) juce::jmax (1.0, uiHz / 30.0)) == 0 || cacheSteps < 2)
     {   // curvas de las bandas: se rediseñan y se evaluan solo cuando cambia algo (a 30 Hz: no hace falta mas) (antes se hacia en cada fotograma para las 32)
         const auto disp = displayArea();
         // con una Q alta (picos estrechos) la rejilla de 1 muestra cada 3 px se salta la punta y el filo sale torcido / parpadea: se evalua a 1 muestra por pixel
@@ -1977,7 +2000,7 @@ void TitQEditor::timerCallback()
                 if (fs <= 0.f || ! std::isfinite (fs)) fs = s.freq;
                 const double lr = std::log ((double) s.freq / (double) fs);
                 if (std::abs (lr) < 0.002) fs = s.freq;
-                else fs = (float) ((double) fs * std::exp (lr * (1.0 - std::exp (-(1000.0 / 60.0) / 70.0))));   // ~210 ms hasta el 95 %
+                else fs = (float) ((double) fs * std::exp (lr * (1.0 - std::exp (-(1000.0 / uiHz) / 70.0))));   // ~210 ms hasta el 95 %
                 s.freq = fs;
             }
             else boobFreqShown[(size_t) b] = -1.f;
@@ -2031,27 +2054,32 @@ void TitQEditor::timerCallback()
 
     // analizador FFT a 30 Hz con suavizado (sube rápido, baja más despacio)
     ++tick;
-    const bool specTick = (tick % 3) == 0;                       // el espectro se actualiza a 30 Hz (como TIT METER); las curvas y el ratón, a 60 Hz
+    const bool specTick = (tick % (int) juce::jmax (1.0, uiHz / 30.0)) == 0;   // el espectro se actualiza a 30 Hz (como TIT METER)
     if (specTick && meterOn)
     {
         const double sr = proc.currentSampleRate.load();
         if (sr != specFs) { specFs = sr; specPre.prepare (sr); specPost.prepare (sr); specSc.prepare (sr); }
         const bool preOn = proc.specViewMode.load() == 0, scOn = proc.specScOn.load() && proc.extScActive.load();
-        specPre.feed (proc.analyzerPre);  specPre.update (17.f / 20.f);     // misma caida que TIT METER con Release 1000 ms (17 dB/s); se alimenta siempre (la curva de la banda dinamica usa specPre)
-        specPost.feed (proc.analyzerPost); specPost.update (17.f / 20.f);
+        specPre.feed (proc.analyzerPre);  specPre.update (17.f / 30.f);     // misma caida que TIT METER con Release 1000 ms (17 dB/s); se alimenta siempre (la curva de la banda dinamica usa specPre)
+        specPost.feed (proc.analyzerPost); specPost.update (17.f / 30.f);
         spLinePre.clear(); spFillPre.clear(); spLinePost.clear(); spFillPost.clear(); spLineSc.clear(); spFillSc.clear();
         if (preOn) buildSpectrumPaths (specPre, spLinePre, spFillPre);
         buildSpectrumPaths (specPost, spLinePost, spFillPost);
-        if (scOn) { specSc.feed (proc.analyzerSc); specSc.update (17.f / 20.f); buildSpectrumPaths (specSc, spLineSc, spFillSc); }
+        if (scOn) { specSc.feed (proc.analyzerSc); specSc.update (17.f / 30.f); buildSpectrumPaths (specSc, spLineSc, spFillSc); }
     }
 
     if (! meterOn && specTick && ! spLinePost.isEmpty()) { spLinePre.clear(); spFillPre.clear(); spLinePost.clear(); spFillPost.clear(); spLineSc.clear(); spFillSc.clear(); }
     if (dragBand >= 0 && nodeIsDraggableInGain ((int) std::lround (rawp (dragBand, "type")->load())))
         edgeGrow (std::abs (rawp (dragBand, "gain")->load()) >= (float) gScale - 0.05f);
     else if (dragBand < 0 && dragRangeBand < 0) edgeSince = 0;
-    if ((tick % 6) == 0) edgeShrink();
-    if ((tick % 60) == 0) { reloadColours(); ++colVer; }   // recoge los cambios de colores hechos en Settings
-    if ((tick & 3) == 0) updateEnabledStates();   // no hace falta recolocar todo el panel 60 veces por segundo
+    if ((tick % (int) (uiHz / 10.0)) == 0) edgeShrink();
+    if ((tick % (int) uiHz) == 0)
+    {
+        const double want = TitQProcessor::settingInt ("fps", 30) == 60 ? 60.0 : 30.0;   // cambio de fotogramas hecho en Settings: se aplica al momento
+        if (want != uiHz) { uiHz = want; startTimerHz ((int) uiHz); }
+    }
+    if ((tick % (int) uiHz) == 0) { reloadColours(); ++colVer; }   // recoge los cambios de colores hechos en Settings
+    if ((tick % (int) (uiHz / 15.0)) == 0) updateEnabledStates();   // no hace falta recolocar todo el panel en cada fotograma
     if (specTick || curveDirty || isMouseButtonDownAnywhere())
         repaint (displayArea().toNearestInt().expanded (24));
     if (curveDirty) ++curveVer;   // la capa de curvas se rehace en este mismo fotograma

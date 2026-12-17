@@ -7,6 +7,7 @@
 #include "ClickConfig.h"
 #include "LinearPhaseEngine.h"
 #include "SpectralDyn.h"
+#include "SoloBand.h"
 
 class TitQProcessor : public juce::AudioProcessor, private juce::AsyncUpdater
 {
@@ -67,6 +68,7 @@ public:
     float spLevelDb (int b) const noexcept { return spActiveFlag.load() ? spEngine.publishedLevel (b) : -200.f; }
     // analizador FFT (entrada y salida) y estado de la entrada de sidechain externa
     std::atomic<bool> analyzerOn { true };           // boton M: con el medidor apagado no se alimenta el analizador (ahorra CPU)
+    std::atomic<float> soloGainDb { 0.f };     // ganancia de escucha del Solo (dB, -30..+30); no se guarda con el proyecto
     titspec::StereoFeed analyzerPre, analyzerPost, analyzerSc;   // analyzerSc: entrada de sidechain externo (solo si se pide verla)
     std::atomic<int>  specViewMode { 0 };   // analizador: 0 = antes y despues (transparente), 1 = solo despues
     std::atomic<bool> specScOn { false };   // analizador: ver tambien la senal que entra por el sidechain externo   // el motor calibrado (igual que TIT METER) corre en la interfaz
@@ -114,6 +116,10 @@ private:
     void handleAsyncUpdate() override;
     titq::SpectralEngine spEngine;
     std::array<titq::SpBand, titq::SpectralEngine::kMaxBands> spBands;
+    // forma real de la curva de una banda BOOBTEC para el SP (se recalcula solo cuando cambian sus ajustes)
+    struct SpCurve { titq::BandSettings set; bool dynOn = false; float range = 0.f; double fs = 0.0; bool valid = false; double peak = 0.0; float cw[titq::SpBand::kCw] = {}; };
+    std::array<SpCurve, titq::SpectralEngine::kMaxBands> spCurve;
+    void fillSpCurve (int b, titq::SpBand& sb);
     bool spActive = false;
     std::atomic<bool> spActiveFlag { false };
     std::atomic<int> baseLatency { 0 };
@@ -130,6 +136,8 @@ private:
     int currentOs = 0, osFactor = 1;
 
     titq::Biquad soloFilter;
+    float soloGainSm = 1.f;                                   // ganancia del solo ya aplicada (rampa entre bloques)
+    titq::SoloBand soloBp;          // solo de una banda (paso banda de lados casi verticales); soloFilter se usa solo en los cortes
     double soloF = -1.0, soloQ = -1.0; int soloKind = -1;
     juce::AudioBuffer<float> dryChunk;
     float lastOutGain = 1.f;

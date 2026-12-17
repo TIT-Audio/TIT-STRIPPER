@@ -26,6 +26,12 @@ struct SpBand
     bool   useExt = false;       // el detector escucha la entrada de sidechain externa
     bool   scFree = false;       // sidechain libre: el disparo es el nivel de una banda (scFreq, scQ), no el de cada bin
     double scFreq = 1000.0, scQ = 1.0;
+    // zona copiada de la curva real de la banda (BOOBTEC: realce en los graves Y hueco en los medios, no es un shelf simple): peso 0..1 en 96 puntos
+    // repartidos en escala logaritmica de 20 Hz a 20 kHz; cwBlend (0..1) mezcla esa forma con la zona normal
+    static constexpr int kCw = 96;
+    bool   curveW = false;
+    double cwBlend = 0.0;
+    float  cw[kCw] = {};
 };
 
 class SpectralEngine
@@ -143,6 +149,13 @@ public:
             // campana: misma forma que la respuesta de una campana de esa Q (lorentziana en u = Q (f/f0 - f0/f)); mitad de efecto en los bordes de la Q
             const double r = std::max (f, 1.0) / std::max (b.freq, 1.0), u = std::max (0.1, b.q) * (r - 1.0 / r);
             w = 1.0 / (1.0 + u * u);
+        }
+        if (b.curveW)
+        {
+            const double pos = std::clamp (std::log2 (std::max (f, 20.0) / 20.0) / std::log2 (1000.0), 0.0, 1.0) * (double) (SpBand::kCw - 1);
+            const int i0 = std::min ((int) pos, SpBand::kCw - 2); const double fr = pos - (double) i0;
+            const double shape = (double) b.cw[i0] * (1.0 - fr) + (double) b.cw[i0 + 1] * fr;
+            w = b.cwBlend * shape + (1.0 - b.cwBlend) * w;
         }
         // bordes del rango con 1/3 de octava de transición
         double edge = 1.0;

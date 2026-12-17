@@ -76,6 +76,7 @@ void TitQProcessor::prepareToPlay (double sampleRate, int)
     dryChunk.setSize (2, kChunk);
     spEngine.prepare (sampleRate); spActive = false;   // spActiveFlag NO se toca: al reiniciar el host por el cambio de latencia, hacerlo provocaba un bucle de reinicios
     soloFilter.reset();
+    soloBp.reset();
     soloF = soloQ = -1.0; soloKind = -1;
     lastOutGain = juce::Decibels::decibelsToGain (outParam->load());
     agPre = agPost = 0.0; agLast = 1.f;
@@ -378,12 +379,41 @@ titq::SpBand TitQProcessor::readSpBand (int b) const
     return s;
 }
 
+void TitQProcessor::fillSpCurve (int b, titq::SpBand& sb)
+{   // BOOBTEC no es un shelf: su curva tiene realce Y hueco. El SP copia la forma real (|curva| / pico), igual que la sombra que dibuja la interfaz
+    sb.curveW = false;
+    if (! sb.active) return;
+    const auto s = readBandSettings (b);
+    if (! isBoobtec (s.type)) return;
+    auto& c = spCurve[(size_t) b];
+    const bool dynOn = s.on && ptrs[(size_t) b].dyn->load() > 0.5f;
+    const float range = ptrs[(size_t) b].range->load();
+    if (! c.valid || c.set != s || c.dynOn != dynOn || c.range != range || c.fs != currentSampleRate)
+    {
+        BandSettings still; const double sc = applyDynamics (s, dynOn, (double) range, 0.0, still);
+        EqBand eb; eb.design (still, currentSampleRate, sc);
+        double m[titq::SpBand::kCw]; double pk = 0.0;
+        for (int k = 0; k < titq::SpBand::kCw; ++k)
+        {
+            const double f = 20.0 * std::pow (1000.0, (double) k / (double) (titq::SpBand::kCw - 1));
+            m[k] = std::abs (eb.magnitudeDb (f, currentSampleRate)); pk = std::max (pk, m[k]);
+        }
+        for (int k = 0; k < titq::SpBand::kCw; ++k) c.cw[k] = pk > 1.0e-6 ? (float) std::min (1.0, m[k] / pk) : 0.f;
+        c.set = s; c.dynOn = dynOn; c.range = range; c.fs = currentSampleRate; c.peak = pk; c.valid = true;
+    }
+    if (c.peak <= 0.1) return;                       // ganancia casi nula: zona de la Q
+    const double t = std::min (1.0, (c.peak - 0.1) / 0.9);
+    sb.curveW = true; sb.cwBlend = t * t * (3.0 - 2.0 * t);
+    std::copy (std::begin (c.cw), std::end (c.cw), std::begin (sb.cw));
+}
+
 void TitQProcessor::runSpectral (juce::AudioBuffer<float>& main, int numCh, int total, const juce::AudioBuffer<float>* ext)
 {
     bool any = false;
     for (int b = 0; b < kNumBands; ++b)
     {
         spBands[(size_t) b] = readSpBand (b);
+        fillSpCurve (b, spBands[(size_t) b]);
         any = any || spBands[(size_t) b].active;
     }
     if (any != spActive) { spActive = any; spEngine.reset(); }
@@ -484,26 +514,42 @@ void TitQProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         if (s.type == APTIT)
             q = juce::jlimit (0.3, 10.0, apTitQ ((double) s.gain));
         else if (s.type == Bell || s.type == SLTIT || s.type == TIT250)
-            q = juce::jlimit (0.3, 10.0, (double) s.q);
+            q = juce::jlimit (0.3, 40.0, (double) s.q);   // el solo llega hasta la Q maxima de la banda (40); antes se quedaba en 10 y no sonaba tan estrecho
         // en los cortes el solo escucha lo que se quita (Low Cut: por debajo de la frecuencia; High Cut: por encima), no una banda alrededor
         const int kind = (s.type == LowCut || s.type == SLTITLowCut) ? 1 : ((s.type == HighCut || s.type == SLTITHighCut) ? 2 : 0);
         if (kind != 0) q = 0.7071;
         if (f != soloF || q != soloQ || kind != soloKind)
         {
-            soloFilter.set (kind == 1 ? Biquad::lowpass (fs, f, q) : kind == 2 ? Biquad::highpass (fs, f, q) : Biquad::bandpass (fs, f, q));
+            if (kind == 0) soloBp.design (fs, f, q);       // banda: paso banda con los lados casi verticales (solo suena lo que esta dentro de la banda)
+            else           soloFilter.set (kind == 1 ? Biquad::lowpass (fs, f, q) : Biquad::highpass (fs, f, q));
             soloF = f; soloQ = q; soloKind = kind;
         }
     };
 
     // el solo respeta el canal de la banda: Stereo = L y R, Mid = solo el mid (en ambos lados), Side = solo el side, L / R = solo ese canal
-    auto soloApply = [&] (float* L, float* R, int n)
+    auto soloProc = [&] (float* x, int n, int ch) { if (soloKind == 0) soloBp.process (x, n, ch); else soloFilter.process (x, n, ch); };
+    auto soloApplyRaw = [&] (float* L, float* R, int n)
     {
         const int mode = R != nullptr ? juce::jlimit (0, 4, (int) std::lround (ptrs[(size_t) soloBand].chmode->load())) : 0;
-        if (mode == 0)      { soloFilter.process (L, n, 0); if (R != nullptr) soloFilter.process (R, n, 1); }
-        else if (mode == 3) { soloFilter.process (L, n, 0); std::fill (R, R + n, 0.f); }
-        else if (mode == 4) { soloFilter.process (R, n, 1); std::fill (L, L + n, 0.f); }
-        else if (mode == 1) { for (int i = 0; i < n; ++i) L[i] = 0.5f * (L[i] + R[i]); soloFilter.process (L, n, 0); std::copy (L, L + n, R); }
-        else                { for (int i = 0; i < n; ++i) L[i] = 0.5f * (L[i] - R[i]); soloFilter.process (L, n, 1); for (int i = 0; i < n; ++i) R[i] = -L[i]; }
+        if (mode == 0)      { soloProc (L, n, 0); if (R != nullptr) soloProc (R, n, 1); }
+        else if (mode == 3) { soloProc (L, n, 0); std::fill (R, R + n, 0.f); }
+        else if (mode == 4) { soloProc (R, n, 1); std::fill (L, L + n, 0.f); }
+        else if (mode == 1) { for (int i = 0; i < n; ++i) L[i] = 0.5f * (L[i] + R[i]); soloProc (L, n, 0); std::copy (L, L + n, R); }
+        else                { for (int i = 0; i < n; ++i) L[i] = 0.5f * (L[i] - R[i]); soloProc (L, n, 1); for (int i = 0; i < n; ++i) R[i] = -L[i]; }
+    };
+    // ganancia de escucha del solo (dB), con rampa dentro del bloque para evitar clics
+    auto soloApply = [&] (float* L, float* R, int n)
+    {
+        soloApplyRaw (L, R, n);
+        const float target = juce::Decibels::decibelsToGain (juce::jlimit (-30.f, 30.f, soloGainDb.load()));
+        const float g0 = soloGainSm;
+        if (g0 == 1.f && target == 1.f) return;
+        for (int i = 0; i < n; ++i)
+        {
+            const float g = g0 + (target - g0) * (float) (i + 1) / (float) n;
+            L[i] *= g; if (R != nullptr) R[i] *= g;
+        }
+        soloGainSm = target;
     };
 
     if (linearActive)

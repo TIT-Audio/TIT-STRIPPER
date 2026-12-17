@@ -209,8 +209,9 @@ public:
         for(int i=0;i<n;++i){ l[(size_t)w]=L[i]; r[(size_t)w]=R?R[i]:L[i]; w=(w+1)&(kSize-1); }
         wr.store(w,std::memory_order_release); }
     // interfaz: todo lo pendiente (si el hilo de audio adelanta mas de kSize, se descarta lo viejo)
-    template<class F> void drain(F&& f){
-        int w=wr.load(std::memory_order_acquire); int n=(w-rd+kSize)&(kSize-1);
+    // maxKeep: si el host va mas rapido que el tiempo real (p. ej. PluginDoctor) y se acumula atraso, solo se procesa lo ultimo
+    template<class F> void drain(F&& f,int maxKeep=kSize){
+        int w=wr.load(std::memory_order_acquire); int n=(w-rd+kSize)&(kSize-1); if(n>maxKeep){ rd=(w-maxKeep+kSize)&(kSize-1); n=maxKeep; }
         for(int i=0;i<n;++i){ int k=(rd+i)&(kSize-1); f(l[(size_t)k],r[(size_t)k]); }
         rd=w; }
 private:
@@ -223,7 +224,7 @@ public:
     void prepare(double sr){ fs=sr; a.prepare(sr,20.0,20000.0,6.0); b.prepare(sr,20.0,20000.0,6.0); }
     double sampleRate() const { return fs; }
     void push(float L,float R){ a.push(L); b.push(R); }
-    void feed(StereoFeed& q){ q.drain([this](float L,float R){ push(L,R); }); }
+    void feed(StereoFeed& q){ q.drain([this](float L,float R){ push(L,R); }, fs>0 ? std::max(1024,(int)(fs/10.0)) : StereoFeed::kSize); }
     void update(float fallDb){
         a.computeAmp(); b.computeAmp(); std::vector<double> m(a.amp.size());
         for(size_t i=0;i<m.size();++i) m[i]=0.5*(a.amp[i]+b.amp[i]);
