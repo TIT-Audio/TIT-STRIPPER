@@ -156,6 +156,7 @@ private:
     static constexpr int kLaRing = 8192;
     std::array<std::array<float, kLaRing>, 2> laRing {};
     int laWrite = 0, laCur = 0; static constexpr int kLaFade = 512; int laFrom = 0, laSet = 0, laFadePos = kLaFade;   // el retardo cambia con un fundido cruzado de kLaFade muestras entre el valor anterior y el nuevo (sin clics y sin cambio de tono)
+    int laApplied = 0, laSettle = 0;   // retardo que se oye ahora (sigue a laCur cuando el mando lleva ~0,15 s quieto)
     int laQuiet = 0; bool laReportPending = false;   // aviso de latencia al host con debounce
     std::atomic<int> laLatency { 0 };
     std::atomic<float> *laParam = nullptr, *widthParam = nullptr;

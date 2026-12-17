@@ -441,10 +441,18 @@ void TitQProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     {   // lookahead: si cambia, se vacía el retardo y se avisa del cambio de latencia
         const int laNew = juce::jlimit (0, kLaRing - 16, juce::roundToInt (laParam->load() * 0.001 * currentSampleRate.load()));
         if (laNew != laCur)
-        {   // el retardo sigue al mando al instante SIN vaciar el anillo (antes se vaciaba en cada paso y la musica se cortaba)
-            if (laCur == 0 && laSet <= 0 && laFadePos >= kLaFade) for (auto& r : laRing) r.fill (0.f);   // solo al encender (el anillo no se escribia mientras estaba apagado)
+        {   // el mando se mueve: se anota el valor nuevo, pero el retardo del audio NO cambia mientras se arrastra (cada cambio con musica sonando suena a flanger)
             laCur = laNew; laLatency.store (laNew);
-            laQuiet = 0; laReportPending = true;
+            laQuiet = 0; laReportPending = true; laSettle = 0;
+        }
+        if (laApplied != laCur)
+        {   // cuando el mando lleva un momento quieto, el audio pasa al retardo nuevo con UN solo fundido cruzado
+            laSettle += total;
+            if (laSettle >= (int) (0.15 * currentSampleRate.load()))
+            {
+                if (laApplied == 0 && laSet <= 0 && laFadePos >= kLaFade) for (auto& r : laRing) r.fill (0.f);   // solo al encender (el anillo no se escribia mientras estaba apagado)
+                laApplied = laCur;
+            }
         }
         if (laReportPending)
         {   // y el host solo se entera cuando el valor lleva ~0,4 s quieto (avisar en cada paso de la ruleta hace que reinicie el audio)
@@ -684,7 +692,7 @@ void TitQProcessor::setStateInformation (const void* data, int size)
 // ---------------------------------------------------------------- lookahead y anchura
 void TitQProcessor::lookaheadDelay (juce::AudioBuffer<float>& main, int numCh, int start, int n)
 {
-    const int target = laCur;
+    const int target = laApplied;
     if (target <= 0 && laSet <= 0 && laFadePos >= kLaFade) return;
     constexpr int mask = kLaRing - 1;
     int eFrom = laFrom, eSet = laSet, ePos = laFadePos;

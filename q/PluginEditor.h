@@ -299,6 +299,7 @@ private:
     bool curveHover (juce::Point<float> p, juce::Point<float>& snapped) const;     // el puntero esta cerca de la curva (se ve el circulito)
     bool hoverOn = false; juce::Point<float> hoverPt; int hoverNode = -1;
     juce::Image bgCache, curveLayer;   // curveLayer: curvas ya dibujadas (se rehace solo si cambian)
+    size_t layerOthers = 0; int layerLive = -2; std::array<unsigned, titq::kNumBands> bandVer {};   // capa en cache sin la banda que se arrastra
     unsigned layerVer = 0, curveVer = 1, layerMulti = 0, colVer = 0, layerCol = 0; float layerRange = -1.f; int layerSel = -1, layerDrag = -2, layerX = 0, layerY = 0; double layerScale = 0.0;
     float cacheRangeDb = -1.f; double cacheViewMin = 0.0, cacheViewMax = 0.0; int cacheLang = -1;
     juce::Path spLinePre, spFillPre, spLinePost, spFillPost, spLineSc, spFillSc;
