@@ -318,6 +318,7 @@ private:
     static bool isMouseButtonDownAnywhere() { return juce::Desktop::getInstance().getMainMouseSource().isDragging(); }
     int dragSpBand = -1; float dragSpY0 = 0.f, dragSpDepth0 = 0.f, dragSpW = 1.f;   // arrastre del rango (profundidad) del SP
     double spGain (int b) const;
+    mutable std::array<bool, titq::kNumBands> spAbsShape {};   // BOOBTEC: la sombra del SP sigue el valor absoluto de su curva
     double spWeightAt (int b, int i, const titq::SpBand& sb, double f, double gIn = std::numeric_limits<double>::quiet_NaN()) const;
     int findSpCurve (juce::Point<float> p, float& weightOut, bool inside = false) const;
     int dragRangeBand = -1; float dragRangeY0 = 0.f, dragRange0 = 0.f;   // arrastre de la curva de rango dinamico

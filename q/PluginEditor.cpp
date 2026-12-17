@@ -2339,8 +2339,18 @@ void TitQEditor::mouseExit (const juce::MouseEvent&)
 // peso de la sombra SP en el punto i de la rejilla: sigue la forma real de la curva de la banda (curva / ganancia), asi la sombra queda
 // paralela a la campana o al shelf (tambien cerca de Nyquist); con ganancia casi nula es la zona de la Q
 double TitQEditor::spGain (int b) const
-{   // ganancia de la banda para la sombra SP (BOOBTEC no usa "gain": boost - atten). Se lee UNA vez por banda y fotograma, no por punto
+{   // ganancia de la banda para la sombra SP. BOOBTEC no usa "gain" (boost y atten dan una curva con realce Y hueco): la sombra copia la forma real
+    // de su curva, y su "ganancia" es el pico absoluto de esa curva. Se lee UNA vez por banda y fotograma, no por punto
     const auto bs = proc.readBandSettings (b);
+    const bool boob = bs.type == BOOBTEC || bs.type == BOOBTECHigh;
+    spAbsShape[(size_t) b] = false;
+    if (boob && ! magGhost[(size_t) b].empty())
+    {
+        double pk = 0.0;
+        for (const float v : magGhost[(size_t) b]) pk = std::max (pk, (double) std::abs (v));
+        spAbsShape[(size_t) b] = true;
+        return pk;
+    }
     if (bs.type == BOOBTEC) return (double) bs.boost * kBoobtecDbPerStep - (double) bs.atten * kBoobtecAttDbPerStep;
     if (bs.type == BOOBTECHigh) return (double) bs.boost * kBoobHighDbPerStep - (double) bs.atten * kBoobHighAttDbPerStep;
     return (double) bs.gain;
@@ -2353,7 +2363,8 @@ double TitQEditor::spWeightAt (int b, int i, const titq::SpBand& sb, double f, d
     const double ag = std::abs (g);
     if (ag <= 0.1) return z;
     const double t = juce::jlimit (0.0, 1.0, (ag - 0.1) / 0.9);                 // con ganancia casi nula se usa la zona de la Q; despues la forma real de la banda
-    const double shape = juce::jlimit (0.0, 1.0, (double) magGhost[(size_t) b][(size_t) i] / g);
+    const double m = (double) magGhost[(size_t) b][(size_t) i];
+    const double shape = juce::jlimit (0.0, 1.0, (spAbsShape[(size_t) b] ? std::abs (m) : m) / g);   // BOOBTEC: la sombra sigue el contorno de la curva (realce y hueco)
     return t * t * (3.0 - 2.0 * t) * shape + (1.0 - t * t * (3.0 - 2.0 * t)) * z;
 }
 
