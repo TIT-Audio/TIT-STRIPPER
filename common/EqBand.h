@@ -589,6 +589,15 @@ public:
         return 20.0 * std::log10 (std::max (m, 1.0e-9));
     }
 
+    // igual que magnitudeDb pero con la trigonometria del punto ya calculada (c1 = cos w, s1 = sin w, c2 = cos 2w, s2 = sin 2w)
+    double magnitudeDbPre (double c1, double s1, double c2, double s2) const noexcept
+    {
+        if (! active || numStages == 0) return 0.0;
+        double m = 1.0;
+        for (int i = 0; i < numStages; ++i) m *= stages[(size_t) i].magnitudeSq (c1, s1, c2, s2);
+        return 10.0 * std::log10 (std::max (m, 1.0e-18));
+    }
+
     void reset() noexcept { for (auto& s : stages) s.reset(); }
     bool isActive() const noexcept { return active && numStages > 0; }
 

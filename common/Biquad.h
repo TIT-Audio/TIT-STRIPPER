@@ -59,6 +59,14 @@ struct Biquad
         z2[ch] = l2;
     }
 
+    // modulo al cuadrado con los cosenos y senos de la frecuencia ya calculados (la gráfica los reutiliza para todas las bandas: sin trigonometria ni complejos por punto)
+    double magnitudeSq (double c1, double s1, double c2, double s2) const noexcept
+    {
+        const double nr = c.b0 + c.b1 * c1 + c.b2 * c2, ni = -(c.b1 * s1 + c.b2 * s2);
+        const double dr = 1.0 + c.a1 * c1 + c.a2 * c2,  di = -(c.a1 * s1 + c.a2 * s2);
+        return (nr * nr + ni * ni) / (dr * dr + di * di);
+    }
+
     double magnitude (double w) const
     {
         using cd = std::complex<double>;

@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include <map>
 static_assert (titq::kLpBands == titq::kNumBands, "kLpBands debe ser igual a kNumBands");
 static_assert (titq::SpectralEngine::kMaxBands == titq::kNumBands, "kMaxBands debe ser igual a kNumBands");
 #include "PluginEditor.h"
@@ -641,16 +642,28 @@ namespace
 {
     juce::CriticalSection settingsLock;
     juce::StringArray settingsLines;
+    std::map<juce::String, juce::String> settingsMap;   // clave (en minusculas) -> valor, ya partido: la consulta es una busqueda, no un recorrido de texto
     juce::uint32 settingsLoadedAt = 0;
+    juce::Time settingsStamp;
     bool settingsLoaded = false;
 
+    void rebuildSettingsMap()
+    {
+        settingsMap.clear();
+        for (auto& l : settingsLines)
+            if (l.contains ("=")) settingsMap[l.upToFirstOccurrenceOf ("=", false, false).trim().toLowerCase()] = l.fromFirstOccurrenceOf ("=", false, false).trim();
+    }
     void refreshSettings (bool force)
     {
         const auto now = juce::Time::getMillisecondCounter();
         if (! force && settingsLoaded && now - settingsLoadedAt < 500u) return;
+        settingsLoadedAt = now;
         auto f = TitQProcessor::settingsFile();
+        const auto stamp = f.existsAsFile() ? f.getLastModificationTime() : juce::Time();
+        if (! force && settingsLoaded && stamp == settingsStamp) return;   // el archivo no ha cambiado: no se lee de disco
         settingsLines = f.existsAsFile() ? juce::StringArray::fromLines (f.loadFileAsString()) : juce::StringArray();
-        settingsLoaded = true; settingsLoadedAt = now;
+        settingsStamp = stamp; settingsLoaded = true;
+        rebuildSettingsMap();
     }
 }
 
@@ -658,9 +671,8 @@ juce::String TitQProcessor::settingStr (const juce::String& key, const juce::Str
 {
     const juce::ScopedLock sl (settingsLock);
     refreshSettings (false);
-    for (auto& l : settingsLines)
-        if (l.upToFirstOccurrenceOf ("=", false, false).trim().equalsIgnoreCase (key)) return l.fromFirstOccurrenceOf ("=", false, false).trim();
-    return def;
+    const auto it = settingsMap.find (key.trim().toLowerCase());
+    return it != settingsMap.end() ? it->second : def;
 }
 void TitQProcessor::setSettingStr (const juce::String& key, const juce::String& v)
 {
@@ -673,6 +685,7 @@ void TitQProcessor::setSettingStr (const juce::String& key, const juce::String& 
     if (! done) out.add (key + " = " + v);
     f.replaceWithText (out.joinIntoString ("\n") + "\n");
     settingsLines = juce::StringArray::fromLines (out.joinIntoString ("\n")); settingsLoaded = true; settingsLoadedAt = juce::Time::getMillisecondCounter();
+    settingsStamp = f.getLastModificationTime(); rebuildSettingsMap();
 }
 
 void TitQProcessor::getStateInformation (juce::MemoryBlock& dest)

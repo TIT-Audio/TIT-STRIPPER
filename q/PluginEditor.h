@@ -1,5 +1,6 @@
 #pragma once
 #include <functional>
+#include <unordered_map>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
 
@@ -200,6 +201,9 @@ private:
     void buildSpectrumPaths (const titspec::StereoSpectrum& sp,
                              juce::Path& line, juce::Path& fill) const;
 
+    mutable std::unordered_map<uint64_t, std::atomic<float>*> rawCache;   // ajustes ya buscados (banda, nombre)
+    std::atomic<float>* rawp (int b, const char* name) const;
+    std::atomic<float>* rawg (const char* name) const;
     TitQProcessor& proc;
     TitLaf laf;
     juce::Image background;
@@ -302,6 +306,13 @@ private:
     size_t layerOthers = 0; int layerLive = -2; std::array<unsigned, titq::kNumBands> bandVer {};   // capa en cache sin la banda que se arrastra
     unsigned layerVer = 0, curveVer = 1, layerMulti = 0, colVer = 0, layerCol = 0; float layerRange = -1.f; int layerSel = -1, layerDrag = -2, layerX = 0, layerY = 0; double layerScale = 0.0;
     float cacheRangeDb = -1.f; double cacheViewMin = 0.0, cacheViewMax = 0.0; int cacheLang = -1;
+    struct PathCache { size_t key = 0; bool valid = false, empty = true; juce::Path a, b; };   // a = relleno, b = contorno del trazo ya calculado
+    std::array<PathCache, titq::kNumBands> pcFill, pcDyn, pcSp;                                    // geometria por banda: solo se rehace si cambia su firma
+    size_t totKey = 0; bool totValid = false; juce::Path totGlow, totLine, totGhost;   // curva total y fantasma: contornos ya calculados
+    struct StepTrig { double c1, s1, c2, s2; };
+    std::vector<StepTrig> stepTrig;   // cos/sen de cada punto de la grafica
+    std::vector<float> gfxXs, gfxYs, gfxYs2;
+    size_t gfxKey (int b, int steps, juce::Rectangle<int> dispI, int variant, const titq::SpBand* sb) const;
     juce::Path spLinePre, spFillPre, spLinePost, spFillPost, spLineSc, spFillSc;
     bool curveDirty = true;
     static bool isMouseButtonDownAnywhere() { return juce::Desktop::getInstance().getMainMouseSource().isDragging(); }

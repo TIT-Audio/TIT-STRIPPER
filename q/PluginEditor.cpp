@@ -39,6 +39,34 @@ static juce::String fmtDb (float db)
 // =====================================================================================================
 //  Menú de configuración de clics / dobles clics + presets .json
 // =====================================================================================================
+// ---- registro de rendimiento (solo si existe el archivo "perflog.txt" junto a los ajustes de TIT Q): escribe cada 2 s cuanto tardan el dibujo, el temporizador y el arrastre ----
+namespace
+{
+    struct PerfStat { double sum = 0, mx = 0; int n = 0; void add (double ms) { sum += ms; mx = juce::jmax (mx, ms); ++n; } void reset() { *this = {}; } };
+    PerfStat gPaint, gTimer, gDrag; double gLastTick = 0, gMaxGap = 0, gLastFlush = 0; int gOn = -1;
+    struct PerfScope
+    {
+        PerfStat& st; double t0;
+        explicit PerfScope (PerfStat& s) : st (s), t0 (juce::Time::getMillisecondCounterHiRes()) {}
+        ~PerfScope() { st.add (juce::Time::getMillisecondCounterHiRes() - t0); }
+    };
+    void perfTick (bool gpu, int sr)
+    {
+        const double now = juce::Time::getMillisecondCounterHiRes();
+        if (gOn < 0 || now - gLastFlush > 30000.0) gOn = TitQProcessor::settingsFile().getSiblingFile ("perflog.txt").existsAsFile() ? 1 : 0;
+        if (gOn != 1) { gLastTick = now; return; }
+        if (gLastTick > 0) gMaxGap = juce::jmax (gMaxGap, now - gLastTick);
+        gLastTick = now;
+        if (now - gLastFlush < 2000.0) return;
+        gLastFlush = now;
+        auto f = [] (const PerfStat& p) { return juce::String (p.n) + " x media " + juce::String (p.n ? p.sum / p.n : 0.0, 2) + " ms, max " + juce::String (p.mx, 1) + " ms"; };
+        const auto line = juce::Time::getCurrentTime().toString (false, true) + " | GPU " + (gpu ? "si" : "no") + " | fs " + juce::String (sr)
+                        + " | dibujo: " + f (gPaint) + " | temporizador: " + f (gTimer) + " | arrastre: " + f (gDrag) + " | mayor parada entre fotogramas " + juce::String (gMaxGap, 0) + " ms\n";
+        TitQProcessor::settingsFile().getSiblingFile ("perflog.txt").appendText (line);
+        gPaint.reset(); gTimer.reset(); gDrag.reset(); gMaxGap = 0;
+    }
+}
+
 namespace
 {
 class SettingsPanel : public juce::Component
@@ -148,8 +176,8 @@ public:
         anViewBox.addItem (tr ("Antes y después (por defecto)", "Before and after (default)"), 1); anViewBox.addItem (tr ("Solo después de procesar", "Only after processing"), 2);
         anViewBox.setSelectedId (TitQProcessor::settingInt ("specView", 0) == 1 ? 2 : 1, juce::dontSendNotification);
         anViewBox.onChange = [this] { const int v = anViewBox.getSelectedId() - 1; proc.specViewMode.store (v); TitQProcessor::setSettingInt ("specView", v); };
-        anScBox.addItem (tr ("No (por defecto)", "No (default)"), 1); anScBox.addItem (tr ("Sí: ver las colisiones con la entrada de sidechain", "Yes: see collisions with the sidechain input"), 2);
-        anScBox.setSelectedId (TitQProcessor::settingInt ("specSc", 0) == 1 ? 2 : 1, juce::dontSendNotification);
+        anScBox.addItem (tr ("No", "No"), 1); anScBox.addItem (tr ("Sí: ver las colisiones con la entrada de sidechain (por defecto)", "Yes: see collisions with the sidechain input (default)"), 2);
+        anScBox.setSelectedId (TitQProcessor::settingInt ("specSc", 1) == 1 ? 2 : 1, juce::dontSendNotification);
         anScBox.onChange = [this] { const int v = anScBox.getSelectedId() - 1; proc.specScOn.store (v == 1); TitQProcessor::setSettingInt ("specSc", v); };
         for (auto* c : { &meterBox, &startDbBox, &growBox, &anViewBox, &anScBox }) addAndMakeVisible (*c);
         // ---- colores de las sombras dinámicas (como TIT MB) ----
@@ -289,8 +317,8 @@ public:
             {
                 auto& zz = rows[(size_t) i];
                 auto& d = c.zones[i];
-                const double a = juce::jlimit (10.0, 21000.0, zz.ed[0].getText().getDoubleValue());
-                const double b = juce::jlimit (10.0, 21000.0, zz.ed[1].getText().getDoubleValue());
+                const double a = juce::jlimit (1.0, 40000.0, zz.ed[0].getText().getDoubleValue());
+                const double b = juce::jlimit (1.0, 40000.0, zz.ed[1].getText().getDoubleValue());
                 const double e = juce::jlimit (-60.0, 60.0, zz.ed[2].getText().getDoubleValue());
                 const double f = juce::jlimit (-60.0, 60.0, zz.ed[3].getText().getDoubleValue());
                 if (a < b) { d.minHz = a; d.maxHz = b; }
@@ -759,7 +787,7 @@ TitQEditor::TitQEditor (TitQProcessor& p) : AudioProcessorEditor (&p), proc (p)
         addAndMakeVisible (specModeBtn);
         meterOn = TitQProcessor::settingInt ("meterOn", 1) == 1;
         proc.specViewMode.store (TitQProcessor::settingInt ("specView", 0) == 1 ? 1 : 0);
-        proc.specScOn.store (TitQProcessor::settingInt ("specSc", 0) == 1);
+        proc.specScOn.store (TitQProcessor::settingInt ("specSc", 1) == 1);
         proc.analyzerOn.store (meterOn);
         meterBtn.setClickingTogglesState (true); meterBtn.setToggleState (meterOn, juce::dontSendNotification);
         meterBtn.setTooltip (tr ("M: enciende o apaga el medidor (FFT/RTA). Apagado ahorra CPU en ordenadores modestos", "M: turn the meter (FFT/RTA) on or off. Off saves CPU on low-end computers"));
@@ -822,7 +850,7 @@ TitQEditor::TitQEditor (TitQProcessor& p) : AudioProcessorEditor (&p), proc (p)
             for (int b = 0; b < kNumBands; ++b)
             {
                 if (b == selected || ! (multiSel & (1u << b)) || ! isBandUsed (b)) continue;
-                if ((! std::strcmp (name, "dyn") || ! std::strcmp (name, "sp")) && typeHasNoGain ((int) std::lround (proc.apvts.getRawParameterValue (pid (b, "type"))->load()))) continue;
+                if ((! std::strcmp (name, "dyn") || ! std::strcmp (name, "sp")) && typeHasNoGain ((int) std::lround (rawp (b, "type")->load()))) continue;
                 setParamGesture (pid (b, name), v);
             }
             repaint();
@@ -1141,7 +1169,7 @@ void TitQEditor::selectBand (int b)
         knobs[(size_t) i].att.reset();
         knobs[(size_t) i].att = std::make_unique<SliderAtt> (proc.apvts, pid (b, kKnobIds[i]), knobs[(size_t) i].s);
     }
-    lastTypeSeen = (int) std::lround (proc.apvts.getRawParameterValue (pid (b, "type"))->load());
+    lastTypeSeen = (int) std::lround (rawp (b, "type")->load());
     updateEnabledStates();
     repaint();
 }
@@ -1184,7 +1212,7 @@ void TitQEditor::syncSlopeBox (int type)
         for (size_t i = 0; i < slopeVals.size(); ++i) slopeBox.addItem (juce::String ((int) slopeVals[i]) + " dB/oct", (int) i + 1);
     }
     if (slopeVals.empty() || ! isBandUsed (selected)) return;
-    const float cur = proc.apvts.getRawParameterValue (pid (selected, "slope"))->load();
+    const float cur = rawp (selected, "slope")->load();
     if (cur == slopeShown) return;
     slopeShown = cur;
     int idx = -1; for (size_t i = 0; i < slopeVals.size(); ++i) if (std::abs (slopeVals[i] - cur) < 0.01f) idx = (int) i;
@@ -1217,7 +1245,7 @@ void TitQEditor::showBandContextMenu (int b)
 {
     if (! isBandUsed (b)) return;
     selectBand (b);
-    const int type = (int) std::lround (proc.apvts.getRawParameterValue (pid (b, "type"))->load());
+    const int type = (int) std::lround (rawp (b, "type")->load());
     const bool noGain = typeHasNoGain (type);
     auto flag = [this, b] (const char* n) { return proc.apvts.getRawParameterValue (pid (b, n))->load() > 0.5f; };
     juce::PopupMenu m;
@@ -1228,12 +1256,12 @@ void TitQEditor::showBandContextMenu (int b)
     const auto sv = slopeChoicesFor (type);
     if (! sv.empty())
     {
-        juce::PopupMenu sm; const float cur = proc.apvts.getRawParameterValue (pid (b, "slope"))->load();
+        juce::PopupMenu sm; const float cur = rawp (b, "slope")->load();
         for (size_t i = 0; i < sv.size(); ++i) sm.addItem (2000 + (int) i, juce::String ((int) sv[i]) + " dB/oct", true, std::abs (sv[i] - cur) < 0.01f);
         m.addSubMenu (tr ("Pendiente", "Slope"), sm);
     }
     {
-        juce::PopupMenu cm; const int cur = (int) std::lround (proc.apvts.getRawParameterValue (pid (b, "chmode"))->load());
+        juce::PopupMenu cm; const int cur = (int) std::lround (rawp (b, "chmode")->load());
         static const char* names[] = { "ST", "M", "S", "L", "R" };
         const juce::String full[] = { tr ("Estéreo", "Stereo"), "Mid", "Side", tr ("Solo izquierdo", "Left only"), tr ("Solo derecho", "Right only") };
         for (int i = 0; i < 5; ++i) cm.addItem (3000 + i, juce::String (names[i]) + "  -  " + full[i], true, i == cur);
@@ -1252,7 +1280,7 @@ void TitQEditor::showBandContextMenu (int b)
     m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (juce::Rectangle<int> (mp.x, mp.y, 1, 1)), [safe, b, sv] (int r)
     {
         if (safe == nullptr || r <= 0) return;
-        if (r == 1) { const bool grp = (safe->multiSel & (1u << b)) != 0; const float nv = safe->proc.apvts.getRawParameterValue (pid (b, "on"))->load() > 0.5f ? 0.f : 1.f;
+        if (r == 1) { const bool grp = (safe->multiSel & (1u << b)) != 0; const float nv = safe->rawp (b, "on")->load() > 0.5f ? 0.f : 1.f;
             for (int k = 0; k < kNumBands; ++k) if ((k == b || (grp && (safe->multiSel & (1u << k)))) && safe->isBandUsed (k)) safe->setParamGesture (pid (k, "on"), nv); }
         else if (r == 2) safe->toggleParam (pid (b, "solo"));
         else if (r == 4) safe->toggleParam (pid (b, "dyn"));
@@ -1267,7 +1295,7 @@ void TitQEditor::showBandContextMenu (int b)
 
 void TitQEditor::showTypeMenu()
 {
-    const int cur = (int) std::lround (proc.apvts.getRawParameterValue (pid (selected, "type"))->load());
+    const int cur = (int) std::lround (rawp (selected, "type")->load());
     juce::PopupMenu m;
     buildTypeMenu (m, cur, 0);
     juce::Component::SafePointer<TitQEditor> safe (this);
@@ -1282,7 +1310,7 @@ void TitQEditor::updateEnabledStates()
 {
     // Las ruletas que no sirven para la curva elegida DESAPARECEN (no se atenuan): el panel solo muestra lo que se puede tocar
     const bool used = isBandUsed (selected);
-    const int type = (int) std::lround (proc.apvts.getRawParameterValue (pid (selected, "type"))->load());
+    const int type = (int) std::lround (rawp (selected, "type")->load());
     {   // SL TIT: la ruleta de Q recorre exactamente el rango permitido de la consola (tope izquierdo = Q minima, tope derecho = Q maxima)
         auto& q = knobs[kQ].s;
         if (type == SLTIT) { q.lo = titq::kSltitQMin; q.hi = titq::kSltitQMax; }
@@ -1296,8 +1324,8 @@ void TitQEditor::updateEnabledStates()
     typeBtn.setButtonText (typeNames()[juce::jlimit (0, typeNames().size() - 1, type)]);
     bandBtn.setButtonText (tr ("Banda: ", "Band: ") + juce::String (selected + 1));
     {   // el cajon se abre solo al encender Dinamica o SP en la banda activa
-        const bool dyn = used && ! typeHasNoGain (type) && proc.apvts.getRawParameterValue (pid (selected, "dyn"))->load() > 0.5f;
-        const bool sp  = used && ! typeHasNoGain (type) && proc.apvts.getRawParameterValue (pid (selected, "sp"))->load() > 0.5f;
+        const bool dyn = used && ! typeHasNoGain (type) && rawp (selected, "dyn")->load() > 0.5f;
+        const bool sp  = used && ! typeHasNoGain (type) && rawp (selected, "sp")->load() > 0.5f;
         if (selected == lastBandForDrawer) { if (dyn && ! lastDynOn) dyOpen = true; if (sp && ! lastSpOn) spOpen = true; }
         lastBandForDrawer = selected; lastDynOn = dyn; lastSpOn = sp;
     }
@@ -1305,8 +1333,8 @@ void TitQEditor::updateEnabledStates()
     applyWindowHeight();
     layoutPanel();
 
-    const bool dynOn = proc.apvts.getRawParameterValue (pid (selected, "dyn"))->load() > 0.5f;
-    const bool extSel = (int) std::lround (proc.apvts.getRawParameterValue (pid (selected, "scsrc"))->load()) == 1;
+    const bool dynOn = rawp (selected, "dyn")->load() > 0.5f;
+    const bool extSel = (int) std::lround (rawp (selected, "scsrc")->load()) == 1;
     scWarn.setVisible (used && ! drawerRect.isEmpty() && dynOn && ! typeHasNoGain (type) && extSel && ! proc.extScActive.load());
 
     for (int b = 0; b < kNumBands; ++b)
@@ -1388,13 +1416,13 @@ void TitQEditor::layoutPanel()
 {
     auto S = [this] (int v) { return juce::roundToInt ((double) v * panelScale); };   // el panel tiene tamaño fijo: no crece con la ventana
     const bool used = isBandUsed (selected);
-    const int type = (int) std::lround (proc.apvts.getRawParameterValue (pid (selected, "type"))->load());
+    const int type = (int) std::lround (rawp (selected, "type")->load());
     const bool noGain = typeHasNoGain (type);
     const bool boob = isBoobtec (type), boobHigh = type == BOOBTECHigh;
-    const bool dynOn = used && ! noGain && proc.apvts.getRawParameterValue (pid (selected, "dyn"))->load() > 0.5f;
+    const bool dynOn = used && ! noGain && rawp (selected, "dyn")->load() > 0.5f;
     const bool freeOn = dynOn && isFreeScOn (selected);
-    const bool spOn = used && ! noGain && proc.apvts.getRawParameterValue (pid (selected, "sp"))->load() > 0.5f;
-    const bool spFreeOn = spOn && proc.apvts.getRawParameterValue (pid (selected, "spscfree"))->load() > 0.5f;
+    const bool spOn = used && ! noGain && rawp (selected, "sp")->load() > 0.5f;
+    const bool spFreeOn = spOn && rawp (selected, "spscfree")->load() > 0.5f;
     const bool show = used && ! panelClosed;
     // una sola fila abajo: a la derecha de los mandos principales se despliega UNA seccion (dinamica o SP) con la flecha
     const bool secDyn = show && dyOpen && dynOn;     // Dynamic se abre a la derecha y SP a la izquierda, pueden estar las dos a la vez
@@ -1554,23 +1582,43 @@ void TitQEditor::layoutPanel()
 }
 
 
+// punteros a los ajustes ya buscados: antes cada lectura montaba un texto y lo buscaba en la lista de todos los ajustes (decenas de veces por fotograma)
+std::atomic<float>* TitQEditor::rawp (int b, const char* name) const
+{
+    const uint64_t k = (uint64_t) (uintptr_t) name * 32u + (uint64_t) b;
+    auto it = rawCache.find (k);
+    if (it != rawCache.end()) return it->second;
+    auto* p = proc.apvts.getRawParameterValue (pid (b, name));
+    rawCache.emplace (k, p);
+    return p;
+}
+std::atomic<float>* TitQEditor::rawg (const char* name) const
+{
+    const uint64_t k = (uint64_t) (uintptr_t) name * 32u + 31u + 0x4000000000000000ull;
+    auto it = rawCache.find (k);
+    if (it != rawCache.end()) return it->second;
+    auto* p = proc.apvts.getRawParameterValue (name);
+    rawCache.emplace (k, p);
+    return p;
+}
+
 bool TitQEditor::isBandUsed (int b) const
 {
-    return proc.apvts.getRawParameterValue (pid (b, "used"))->load() > 0.5f;
+    return rawp (b, "used")->load() > 0.5f;
 }
 bool TitQEditor::isBandOn (int b) const
 {
-    return isBandUsed (b) && proc.apvts.getRawParameterValue (pid (b, "on"))->load() > 0.5f;
+    return isBandUsed (b) && rawp (b, "on")->load() > 0.5f;
 }
 bool TitQEditor::isFreeScOn (int b) const
 {
-    return proc.apvts.getRawParameterValue (pid (b, "scfree"))->load() > 0.5f;
+    return rawp (b, "scfree")->load() > 0.5f;
 }
 bool TitQEditor::isDynActive (int b) const
 {
-    const int type = (int) std::lround (proc.apvts.getRawParameterValue (pid (b, "type"))->load());
+    const int type = (int) std::lround (rawp (b, "type")->load());
     return isBandOn (b)
-        && proc.apvts.getRawParameterValue (pid (b, "dyn"))->load() > 0.5f
+        && rawp (b, "dyn")->load() > 0.5f
         && ! typeHasNoGain (type);
 }
 int TitQEditor::firstFreeBand() const
@@ -1627,7 +1675,7 @@ juce::Colour TitQEditor::bandColour (int b) const
 {
     if (colMode == 1)
     {
-        const double fc = (double) proc.apvts.getRawParameterValue (pid (b, "freq"))->load();
+        const double fc = (double) rawp (b, "freq")->load();
         for (auto& r : colRanges) if (r.valid && fc >= r.lo && fc <= r.hi) return r.c;
     }
     return slotCol[juce::jlimit (0, titq::kNumBands - 1, b)];
@@ -1648,11 +1696,11 @@ void TitQEditor::edgeShrink()
     for (int b = 0; b < kNumBands; ++b)
     {
         if (! isBandUsed (b) || ! isBandOn (b)) continue;
-        const int t = (int) std::lround (proc.apvts.getRawParameterValue (pid (b, "type"))->load());
+        const int t = (int) std::lround (rawp (b, "type")->load());
         if (! nodeIsDraggableInGain (t)) continue;
-        const double g = proc.apvts.getRawParameterValue (pid (b, "gain"))->load();
+        const double g = rawp (b, "gain")->load();
         need = std::max (need, std::abs (g));
-        if (isDynActive (b)) need = std::max (need, std::abs (g + (double) proc.apvts.getRawParameterValue (pid (b, "range"))->load()));
+        if (isDynActive (b)) need = std::max (need, std::abs (g + (double) rawp (b, "range")->load()));
     }
     for (float v : totalDb) need = std::max (need, (double) std::abs (v));
     need += 0.5;
@@ -1785,7 +1833,7 @@ void TitQEditor::setBoobtecFreqKnob (int mode)
             const int idx = juce::jlimit (0, n2 - 1, (int) std::lround (knobs[kFreq].s.getValue()));
             setParamGesture (pid (selected, "freq"), (float) (mode == 2 ? kBoobHighSteps[idx] : kBoobtecSteps[idx]));
         };
-        const float fNow = proc.apvts.getRawParameterValue (pid (selected, "freq"))->load();
+        const float fNow = rawp (selected, "freq")->load();
         const double* st = mode == 2 ? kBoobHighSteps : kBoobtecSteps;
         int idx = 0; for (int i = 1; i < n; ++i) if (std::abs (std::log (fNow / (float) st[i])) < std::abs (std::log (fNow / (float) st[idx]))) idx = i;
         k.s.setValue ((double) idx, juce::dontSendNotification);
@@ -1798,7 +1846,7 @@ void TitQEditor::setBoobtecFreqKnob (int mode)
             sl.s.textFromValueFunction = [] (double v) { static const char* t[3] = { "5 kHz", "10 kHz", "20 kHz" }; return juce::String (t[juce::jlimit (0, 2, (int) std::lround (v))]); };
             sl.s.valueFromTextFunction = [] (const juce::String& t) { const double f = t.getDoubleValue(); return f >= 15.0 ? 2.0 : (f >= 7.0 ? 1.0 : 0.0); };
             sl.s.onValueChange = [this] { setParamGesture (pid (selected, "slope"), (float) (48 * juce::jlimit (0, 2, (int) std::lround (knobs[kSlope].s.getValue())))); };
-            sl.s.setValue ((double) boobHighAttIndex (proc.apvts.getRawParameterValue (pid (selected, "slope"))->load()), juce::dontSendNotification);
+            sl.s.setValue ((double) boobHighAttIndex (rawp (selected, "slope")->load()), juce::dontSendNotification);
             sl.s.updateText();
         }
     }
@@ -1813,6 +1861,7 @@ void TitQEditor::setBoobtecFreqKnob (int mode)
 
 void TitQEditor::timerCallback()
 {
+    PerfScope perfT (gTimer); perfTick (false, (int) proc.currentSampleRate.load());
     animPanel = TitQProcessor::settingInt ("animPanel", 1) == 1;
     if (std::abs (targetL - shownL) > 0.5 || std::abs (targetR - shownR) > 0.5)
     {   // el panel se ensancha / estrecha con suavidad al abrir o cerrar las secciones Dynamic / SP
@@ -1836,7 +1885,7 @@ void TitQEditor::timerCallback()
     // al elegir TIT SKY (11831.67 Hz) o BOOBTEC (25 Hz) en una banda, la frecuencia arranca en ese punto (después se puede mover)
     if (isBandUsed (selected))
     {
-        const int tNow = (int) std::lround (proc.apvts.getRawParameterValue (pid (selected, "type"))->load());
+        const int tNow = (int) std::lround (rawp (selected, "type")->load());
         if (lastTypeSeen >= 0 && tNow != lastTypeSeen && tNow == TITSKY)
             setParamGesture (pid (selected, "freq"), (float) kTitSkyStartHz);
         else if (lastTypeSeen >= 0 && tNow != lastTypeSeen && tNow == BOOBTEC)
@@ -1850,25 +1899,25 @@ void TitQEditor::timerCallback()
         }
         else if (double sl = 0, sh = 0; shelfFreqLimits (tNow, sl, sh))
         {   // shelves emulados: la frecuencia no puede salirse del rango medido
-            const double fNow = proc.apvts.getRawParameterValue (pid (selected, "freq"))->load();
+            const double fNow = rawp (selected, "freq")->load();
             if (fNow < sl - 0.01 || fNow > sh + 0.01) setParamGesture (pid (selected, "freq"), (float) juce::jlimit (sl, sh, fNow));
         }
         else if (tNow == BOOBTEC)
         {   // BOOBTEC Low solo tiene los 4 pasos fijos de graves
-            const float fNow = proc.apvts.getRawParameterValue (pid (selected, "freq"))->load();
+            const float fNow = rawp (selected, "freq")->load();
             const float fSn = (float) boobtecSnap ((double) fNow);
             if (std::abs (fNow - fSn) > 0.001f) setParamGesture (pid (selected, "freq"), fSn);
         }
         else if (tNow == BOOBTECHigh)
         {   // BOOBTEC High: los 7 pasos de agudos
-            const float fNow = proc.apvts.getRawParameterValue (pid (selected, "freq"))->load();
+            const float fNow = rawp (selected, "freq")->load();
             const float fSn = (float) boobHighSnap ((double) fNow);
             if (std::abs (fNow - fSn) > 0.001f) setParamGesture (pid (selected, "freq"), fSn);
         }
         setBoobtecFreqKnob (tNow == BOOBTEC ? 1 : (tNow == BOOBTECHigh ? 2 : 0));
         if (boobStepped != 0)
         {   // sigue al parametro (automatizacion, presets, clic en la grafica): el mando muestra el paso que corresponde
-            const float fNow = proc.apvts.getRawParameterValue (pid (selected, "freq"))->load();
+            const float fNow = rawp (selected, "freq")->load();
             const double* st = boobStepped == 2 ? kBoobHighSteps : kBoobtecSteps;
             const int n = boobStepped == 2 ? 7 : 4;
             int idx = 0; for (int i = 1; i < n; ++i) if (std::abs (std::log (fNow / (float) st[i])) < std::abs (std::log (fNow / (float) st[idx]))) idx = i;
@@ -1887,8 +1936,8 @@ void TitQEditor::timerCallback()
 
     // la curva se evalúa a la frecuencia de muestreo real del filtrado (con oversampling), igual que el audio
     // (en fase lineal el filtro se calcula a 4x, sin la deformación del bilineal cerca de Nyquist)
-    const int osIdx = juce::jlimit (0, 3, (int) std::lround (proc.apvts.getRawParameterValue ("os")->load()));
-    const bool linear = proc.apvts.getRawParameterValue ("phase")->load() > 0.5f;
+    const int osIdx = juce::jlimit (0, 3, (int) std::lround (rawg ("os")->load()));
+    const bool linear = rawg ("phase")->load() > 0.5f;
     viewFs = proc.currentSampleRate.load() * (linear ? 4.0 : (double) (1 << osIdx));
     osBox.setEnabled (! linear);
     lpqBox.setEnabled (linear);
@@ -1899,7 +1948,7 @@ void TitQEditor::timerCallback()
         // con una Q alta (picos estrechos) la rejilla de 1 muestra cada 3 px se salta la punta y el filo sale torcido / parpadea: se evalua a 1 muestra por pixel
         bool narrowPeak = false;
         for (int b = 0; b < kNumBands && ! narrowPeak; ++b)
-            if (isBandUsed (b) && proc.apvts.getRawParameterValue (pid (b, "q"))->load() > 6.f) narrowPeak = true;
+            if (isBandUsed (b) && rawp (b, "q")->load() > 6.f) narrowPeak = true;
         const int steps = juce::jmax (2, (int) (disp.getWidth() / (narrowPeak ? 1.0f : 3.0f)));
         const bool grid = steps != cacheSteps || viewFs != cacheFs || fMinView() != cacheFMin || fMaxView() != cacheFMax || disp.getWidth() != cacheW;
         if (grid)
@@ -1907,6 +1956,12 @@ void TitQEditor::timerCallback()
             cacheSteps = steps; cacheFs = viewFs; cacheFMin = fMinView(); cacheFMax = fMaxView(); cacheW = disp.getWidth();
             stepFreq.assign ((size_t) steps + 1, 0.0);
             for (int i = 0; i <= steps; ++i) stepFreq[(size_t) i] = xToFreq (disp.getX() + disp.getWidth() * (float) i / (float) steps);
+            stepTrig.assign ((size_t) steps + 1, {});
+            for (int i = 0; i <= steps; ++i)
+            {   // cos/sen de cada punto de la grafica, una sola vez por cuadricula (la curva de cada banda se evalua con ellos)
+                const double w = 2.0 * juce::MathConstants<double>::pi * std::min (stepFreq[(size_t) i], 0.499 * viewFs) / viewFs;
+                stepTrig[(size_t) i] = { std::cos (w), std::sin (w), std::cos (2.0 * w), std::sin (2.0 * w) };
+            }
             for (auto& cs : curveSig) cs.valid = false;
         }
         totalDb.assign ((size_t) steps + 1, 0.f); totalGhostDb.assign ((size_t) steps + 1, 0.f);
@@ -1927,7 +1982,7 @@ void TitQEditor::timerCallback()
             }
             else boobFreqShown[(size_t) b] = -1.f;
             const bool dynOn = isDynActive (b);
-            const double range = (double) proc.apvts.getRawParameterValue (pid (b, "range"))->load();
+            const double range = (double) rawp (b, "range")->load();
             const double amount = (double) proc.dynAmount[(size_t) b].load();
 
             BandSettings live, still, full;
@@ -1944,9 +1999,9 @@ void TitQEditor::timerCallback()
                 mv.assign ((size_t) steps + 1, 0.f); mg.assign ((size_t) steps + 1, 0.f); mf.assign ((size_t) steps + 1, 0.f);
                 for (int i = 0; i <= steps; ++i)
                 {
-                    const double f = stepFreq[(size_t) i];
-                    mv[(size_t) i] = (float) viewBands[(size_t) b].magnitudeDb (f, viewFs);
-                    if (dynOn) { mg[(size_t) i] = (float) ghostBands[(size_t) b].magnitudeDb (f, viewFs); mf[(size_t) i] = (float) fullBands[(size_t) b].magnitudeDb (f, viewFs); }
+                    const auto& t = stepTrig[(size_t) i];
+                    mv[(size_t) i] = (float) viewBands[(size_t) b].magnitudeDbPre (t.c1, t.s1, t.c2, t.s2);
+                    if (dynOn) { mg[(size_t) i] = (float) ghostBands[(size_t) b].magnitudeDbPre (t.c1, t.s1, t.c2, t.s2); mf[(size_t) i] = (float) fullBands[(size_t) b].magnitudeDbPre (t.c1, t.s1, t.c2, t.s2); }
                     else mg[(size_t) i] = mv[(size_t) i];
                 }
             }
@@ -1967,8 +2022,8 @@ void TitQEditor::timerCallback()
             if (std::abs (p - old) > 0.004 || ((p < 0.0) != (old < 0.0))) { sl.getProperties().set ("meter", p); sl.repaint(); }
         };
         const bool used = isBandUsed (selected);
-        const bool dOn = used && proc.apvts.getRawParameterValue (pid (selected, "dyn"))->load() > 0.5f && isBandOn (selected);
-        const bool sOn = used && proc.apvts.getRawParameterValue (pid (selected, "sp"))->load() > 0.5f && isBandOn (selected);
+        const bool dOn = used && rawp (selected, "dyn")->load() > 0.5f && isBandOn (selected);
+        const bool sOn = used && rawp (selected, "sp")->load() > 0.5f && isBandOn (selected);
         setMeter (kThr,   dOn ? (double) proc.dynLevelDb[(size_t) selected].load() : -200.0, dOn);
         setMeter (kSpThr, sOn ? (double) proc.spLevelDb (selected) : -200.0, sOn);
     }
@@ -1991,8 +2046,8 @@ void TitQEditor::timerCallback()
     }
 
     if (! meterOn && specTick && ! spLinePost.isEmpty()) { spLinePre.clear(); spFillPre.clear(); spLinePost.clear(); spFillPost.clear(); spLineSc.clear(); spFillSc.clear(); }
-    if (dragBand >= 0 && nodeIsDraggableInGain ((int) std::lround (proc.apvts.getRawParameterValue (pid (dragBand, "type"))->load())))
-        edgeGrow (std::abs (proc.apvts.getRawParameterValue (pid (dragBand, "gain"))->load()) >= (float) gScale - 0.05f);
+    if (dragBand >= 0 && nodeIsDraggableInGain ((int) std::lround (rawp (dragBand, "type")->load())))
+        edgeGrow (std::abs (rawp (dragBand, "gain")->load()) >= (float) gScale - 0.05f);
     else if (dragBand < 0 && dragRangeBand < 0) edgeSince = 0;
     if ((tick % 6) == 0) edgeShrink();
     if ((tick % 60) == 0) { reloadColours(); ++colVer; }   // recoge los cambios de colores hechos en Settings
@@ -2013,8 +2068,8 @@ bool TitQEditor::scFreeActive (juce::String& fId, juce::String& qId) const
 {
     if (! isBandUsed (selected)) return false;
     if (isFreeScOn (selected)) { fId = pid (selected, "scfreq"); qId = pid (selected, "scq"); return true; }
-    const int type = (int) std::lround (proc.apvts.getRawParameterValue (pid (selected, "type"))->load());
-    if (! typeHasNoGain (type) && proc.apvts.getRawParameterValue (pid (selected, "sp"))->load() > 0.5f && proc.apvts.getRawParameterValue (pid (selected, "spscfree"))->load() > 0.5f)
+    const int type = (int) std::lround (rawp (selected, "type")->load());
+    if (! typeHasNoGain (type) && rawp (selected, "sp")->load() > 0.5f && rawp (selected, "spscfree")->load() > 0.5f)
     { fId = pid (selected, "spscfreq"); qId = pid (selected, "spscq"); return true; }
     return false;
 }
@@ -2039,11 +2094,11 @@ std::vector<TitQEditor::ScBar> TitQEditor::scBars() const
 {
     std::vector<ScBar> out;
     if (! isBandUsed (selected)) return out;
-    const int type = (int) std::lround (proc.apvts.getRawParameterValue (pid (selected, "type"))->load());
+    const int type = (int) std::lround (rawp (selected, "type")->load());
     int idx = 0;
-    if (isFreeScOn (selected) && proc.apvts.getRawParameterValue (pid (selected, "dyn"))->load() > 0.5f && ! typeHasNoGain (type))
+    if (isFreeScOn (selected) && rawp (selected, "dyn")->load() > 0.5f && ! typeHasNoGain (type))
         out.push_back ({ pid (selected, "scfreq"), pid (selected, "scq"), scStrip (idx++), false });
-    if (! typeHasNoGain (type) && proc.apvts.getRawParameterValue (pid (selected, "sp"))->load() > 0.5f && proc.apvts.getRawParameterValue (pid (selected, "spscfree"))->load() > 0.5f)
+    if (! typeHasNoGain (type) && rawp (selected, "sp")->load() > 0.5f && rawp (selected, "spscfree")->load() > 0.5f)
         out.push_back ({ pid (selected, "spscfreq"), pid (selected, "spscq"), scStrip (idx++), true });
     return out;
 }
@@ -2339,7 +2394,7 @@ int TitQEditor::findDynCurve (juce::Point<float> p, bool inside) const
     for (int b = 0; b < kNumBands; ++b)
     {
         if (! isBandUsed (b) || ! isBandOn (b) || ! isDynActive (b)) continue;
-        const int type = (int) std::lround (proc.apvts.getRawParameterValue (pid (b, "type"))->load());
+        const int type = (int) std::lround (rawp (b, "type")->load());
         if (isBoobtec (type) || ! nodeIsDraggableInGain (type)) continue;
         const float yFull  = dbToY ((float) fullBands[(size_t) b].magnitudeDb (f, viewFs));
         const float yStill = dbToY ((float) ghostBands[(size_t) b].magnitudeDb (f, viewFs));
@@ -2455,9 +2510,9 @@ void TitQEditor::mouseDown (const juce::MouseEvent& e)
         const int cb = findDynCurve (e.position);
         if (cb >= 0)
         {
-            multiSel = 0; selectBand (cb);
+            multiSel = 0; { const bool pc = panelClosed; selectBand (cb); panelClosed = pc; }   // pinchar la curva del rango NO reabre los mandos si los has cerrado
             dragRangeBand = cb; dragRangeY0 = e.position.y;
-            dragRange0 = proc.apvts.getRawParameterValue (pid (cb, "range"))->load();
+            dragRange0 = rawp (cb, "range")->load();
             proc.apvts.getParameter (pid (cb, "range"))->beginChangeGesture();
             grabKeyboardFocus(); repaint();
             return;
@@ -2466,9 +2521,9 @@ void TitQEditor::mouseDown (const juce::MouseEvent& e)
         const int sbnd = findSpCurve (e.position, wsp);
         if (sbnd >= 0)
         {   // borde de la sombra del SP: arrastrar arriba/abajo cambia su rango (como en la dinamica)
-            multiSel = 0; selectBand (sbnd);
+            multiSel = 0; { const bool pc = panelClosed; selectBand (sbnd); panelClosed = pc; }
             dragSpBand = sbnd; dragSpY0 = e.position.y; dragSpW = juce::jmax (0.25f, wsp);
-            dragSpDepth0 = proc.apvts.getRawParameterValue (pid (sbnd, "spdepth"))->load();
+            dragSpDepth0 = rawp (sbnd, "spdepth")->load();
             proc.apvts.getParameter (pid (sbnd, "spdepth"))->beginChangeGesture();
             grabKeyboardFocus(); repaint();
             return;
@@ -2506,10 +2561,10 @@ void TitQEditor::mouseDown (const juce::MouseEvent& e)
             if (nb >= 0)
             {
                 lastCreateMs = juce::Time::getMillisecondCounter();
-                if (isBandOn (nb) && nodeIsDraggableInGain ((int) std::lround (proc.apvts.getRawParameterValue (pid (nb, "type"))->load())))
+                if (isBandOn (nb) && nodeIsDraggableInGain ((int) std::lround (rawp (nb, "type")->load())))
                 {
                     dragBand = nb; dragFreqLocked = false;
-                    dragStartY = e.position.y; dragBoost0 = proc.apvts.getRawParameterValue (pid (nb, "boost"))->load();
+                    dragStartY = e.position.y; dragBoost0 = rawp (nb, "boost")->load();
                     proc.apvts.getParameter (pid (nb, "freq"))->beginChangeGesture();
                     proc.apvts.getParameter (pid (nb, "gain"))->beginChangeGesture();
                     proc.apvts.getParameter (pid (nb, "boost"))->beginChangeGesture();
@@ -2540,7 +2595,7 @@ void TitQEditor::mouseDown (const juce::MouseEvent& e)
         if (isBandOn (hit))   // una banda apagada se selecciona pero no se arrastra
         {
             dragBand = hit;
-            dragStartY = e.position.y; dragBoost0 = proc.apvts.getRawParameterValue (pid (hit, "boost"))->load();
+            dragStartY = e.position.y; dragBoost0 = rawp (hit, "boost")->load();
             proc.apvts.getParameter (pid (hit, "freq"))->beginChangeGesture();
             proc.apvts.getParameter (pid (hit, "gain"))->beginChangeGesture();
             proc.apvts.getParameter (pid (hit, "boost"))->beginChangeGesture();
@@ -2550,6 +2605,7 @@ void TitQEditor::mouseDown (const juce::MouseEvent& e)
 
 void TitQEditor::mouseDrag (const juce::MouseEvent& e)
 {
+    PerfScope perfD (gDrag);
     if (marqueeActive)
     {
         marqueeNow = e.position;
@@ -2572,7 +2628,7 @@ void TitQEditor::mouseDrag (const juce::MouseEvent& e)
         setParam (pid (dragRangeBand, "range"), std::abs (r) < 0.05f ? 0.f : r);
         if (TitQProcessor::settingInt ("dbGrow", 1) == 1)
         {
-            const float g = proc.apvts.getRawParameterValue (pid (dragRangeBand, "gain"))->load();
+            const float g = rawp (dragRangeBand, "gain")->load();
             edgeGrow (std::abs (g + r) >= (float) gScale - 0.05f);
         }
         repaint (displayArea().toNearestInt().expanded (4));
@@ -2590,10 +2646,10 @@ void TitQEditor::mouseDrag (const juce::MouseEvent& e)
         return;
     }
     if (dragBand < 0) return;
-    const float f00 = proc.apvts.getRawParameterValue (pid (dragBand, "freq"))->load(), g00 = proc.apvts.getRawParameterValue (pid (dragBand, "gain"))->load();
-    const int type0 = (int) std::lround (proc.apvts.getRawParameterValue (pid (dragBand, "type"))->load());
+    const float f00 = rawp (dragBand, "freq")->load(), g00 = rawp (dragBand, "gain")->load();
+    const int type0 = (int) std::lround (rawp (dragBand, "type")->load());
     { double fl = 20.0, fh = 1.0e9; double xf = xToFreq (e.position.x); if (shelfFreqLimits (type0, fl, fh)) xf = juce::jlimit (fl, fh, xf); if (type0 == BOOBTEC) xf = boobtecSnap (xf); else if (type0 == BOOBTECHigh) xf = boobHighSnap (xf); if (! dragFreqLocked) setParam (pid (dragBand, "freq"), (float) xf); }
-    const int type = (int) std::lround (proc.apvts.getRawParameterValue (pid (dragBand, "type"))->load());
+    const int type = (int) std::lround (rawp (dragBand, "type")->load());
     if (nodeIsDraggableInGain (type))
     {
         const float g = yToDb (e.position.y);
@@ -2605,17 +2661,17 @@ void TitQEditor::mouseDrag (const juce::MouseEvent& e)
     // seleccion multiple: las demas bandas seleccionadas se mueven con la misma variacion (proporcion en frecuencia, dB en ganancia)
     if (multiSel & (1u << dragBand))
     {
-        const float f1 = proc.apvts.getRawParameterValue (pid (dragBand, "freq"))->load(), g1 = proc.apvts.getRawParameterValue (pid (dragBand, "gain"))->load();
+        const float f1 = rawp (dragBand, "freq")->load(), g1 = rawp (dragBand, "gain")->load();
         const double ratio = f00 > 0.f ? (double) f1 / f00 : 1.0;
         const float dg = g1 - g00;
         if (std::abs (ratio - 1.0) > 1e-9 || std::abs (dg) > 1e-6f)
             for (int b = 0; b < kNumBands; ++b)
             {
                 if (b == dragBand || ! (multiSel & (1u << b)) || ! isBandUsed (b) || ! isBandOn (b)) continue;
-                const int tb = (int) std::lround (proc.apvts.getRawParameterValue (pid (b, "type"))->load());
+                const int tb = (int) std::lround (rawp (b, "type")->load());
                 if (isBoobtec (tb)) continue;
-                if (! dragFreqLocked) setParam (pid (b, "freq"), (float) juce::jlimit (20.0, 20000.0, proc.apvts.getRawParameterValue (pid (b, "freq"))->load() * ratio));
-                if (nodeIsDraggableInGain (tb) && std::abs (dg) > 1e-6f) setParam (pid (b, "gain"), proc.apvts.getRawParameterValue (pid (b, "gain"))->load() + dg);
+                if (! dragFreqLocked) setParam (pid (b, "freq"), (float) juce::jlimit (20.0, 20000.0, rawp (b, "freq")->load() * ratio));
+                if (nodeIsDraggableInGain (tb) && std::abs (dg) > 1e-6f) setParam (pid (b, "gain"), rawp (b, "gain")->load() + dg);
             }
     }
 }
@@ -2671,8 +2727,8 @@ void TitQEditor::mouseDoubleClick (const juce::MouseEvent& e)
         float spw = 0.f;
         int cb = findDynCurve (e.position), sb = findSpCurve (e.position, spw);
         if (cb < 0 && sb < 0) { cb = findDynCurve (e.position, true); sb = findSpCurve (e.position, spw, true); }
-        if (cb >= 0) { selectBand (cb); showRangeEditor (cb, false); return; }
-        if (sb >= 0) { selectBand (sb); showRangeEditor (sb, true); return; }   // doble clic en el borde de la sombra azul del SP: escribir su rango
+        if (cb >= 0) { const bool pc = panelClosed; selectBand (cb); panelClosed = pc; showRangeEditor (cb, false); return; }
+        if (sb >= 0) { const bool pc = panelClosed; selectBand (sb); panelClosed = pc; showRangeEditor (sb, true); return; }   // doble clic en el borde de la sombra azul del SP: escribir su rango
         if (displayArea().contains (e.position) && createNewBandAt (e.position) >= 0) lastCreateMs = juce::Time::getMillisecondCounter();   // doble clic en vacío: crea la banda donde se pulsa
         return;
     }
@@ -2733,9 +2789,9 @@ void TitQEditor::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWhe
     {
         int tb = findNode (e.position);
         if (tb < 0 && isBandUsed (selected) && displayArea().contains (e.position)) tb = selected;
-        if (tb >= 0 && isBandOn (tb) && isBoobtec ((int) std::lround (proc.apvts.getRawParameterValue (pid (tb, "type"))->load())))
+        if (tb >= 0 && isBandOn (tb) && isBoobtec ((int) std::lround (rawp (tb, "type")->load())))
         {
-            const float a = proc.apvts.getRawParameterValue (pid (tb, "atten"))->load();
+            const float a = rawp (tb, "atten")->load();
             const float na = juce::jlimit (0.f, 10.f, std::round ((a + w.deltaY * 6.f * (float) proc.clickConfig.wheelQSpeed) * 20.f) / 20.f);   // pasos de 0,05
             if (tb != selected) selectBand (tb);
             if (na != a) setParamGesture (pid (tb, "atten"), na);
@@ -2748,14 +2804,14 @@ void TitQEditor::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWhe
     if (! cfg.wheelQ) return;
     const int hit = findNode (e.position);
     if (hit < 0 || ! isBandOn (hit)) return;
-    const int type = (int) std::lround (proc.apvts.getRawParameterValue (pid (hit, "type"))->load());
+    const int type = (int) std::lround (rawp (hit, "type")->load());
     if (type == LowCut || type == HighCut)
     {   // Low Cut / High Cut: la rueda cambia la pendiente (slope) un paso por cada muesca (hacia arriba = mas pendiente)
         { const float dy = w.deltaY * (float) cfg.wheelQSpeed; slopeWheelAcc += dy; if ((slopeWheelAcc > 0.f) != (dy > 0.f)) slopeWheelAcc = dy; }
         if (std::abs (slopeWheelAcc) < 0.05f) return;
         const int dir = slopeWheelAcc > 0.f ? 1 : -1; slopeWheelAcc = 0.f;
         const auto sv = slopeChoicesFor (type);
-        const float cur = proc.apvts.getRawParameterValue (pid (hit, "slope"))->load();
+        const float cur = rawp (hit, "slope")->load();
         int idx = 0; for (size_t i = 1; i < sv.size(); ++i) if (std::abs (sv[i] - cur) < std::abs (sv[(size_t) idx] - cur)) idx = (int) i;
         const int ni = juce::jlimit (0, (int) sv.size() - 1, idx + dir);
         if (hit != selected) selectBand (hit);
@@ -2769,7 +2825,7 @@ void TitQEditor::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWhe
     auto r = p->getNormalisableRange();
     double lo = r.start, hi = r.end;
     if (type == SLTIT) { lo = titq::kSltitQMin; hi = titq::kSltitQMax; }
-    const float q = proc.apvts.getRawParameterValue (pid (hit, "q"))->load();
+    const float q = rawp (hit, "q")->load();
     const float nq = (float) juce::jlimit (lo, hi, (double) q * std::exp (w.deltaY * 1.5 * cfg.wheelQSpeed));
     if (hit != selected) selectBand (hit);
     setParamGesture (pid (hit, "q"), nq);
@@ -2812,8 +2868,26 @@ void TitQEditor::buildSpectrumPaths (const titspec::StereoSpectrum& sp, juce::Pa
 }
 
 // ---------- dibujo ----------
+// firma de la geometria dibujada de una banda: si no cambia, se reutilizan sus trazados ya calculados (antes se rehacian en cada repintado)
+size_t TitQEditor::gfxKey (int b, int steps, juce::Rectangle<int> dispI, int variant, const titq::SpBand* sb) const
+{
+    size_t h = 1469598103u;
+    auto mix = [&] (size_t v) { h ^= v + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2); };
+    mix (bandVer[(size_t) b]); mix ((size_t) steps); mix ((size_t) variant);
+    mix ((size_t) dispI.getX()); mix ((size_t) dispI.getY()); mix ((size_t) dispI.getWidth()); mix ((size_t) dispI.getHeight());
+    mix (std::hash<float>() (dbRange())); mix (std::hash<double>() (scale));
+    mix (std::hash<double>() (cacheFMin)); mix (std::hash<double>() (cacheFMax)); mix (std::hash<double>() (cacheFs));
+    if (sb != nullptr)
+    {
+        mix (std::hash<double>() (sb->depthDb)); mix (std::hash<double>() (sb->freq)); mix (std::hash<double>() (sb->q));
+        mix (std::hash<double>() (sb->lo)); mix (std::hash<double>() (sb->hi)); mix ((size_t) sb->shape); mix (sb->expand ? 1u : 0u);
+    }
+    return h;
+}
+
 void TitQEditor::paint (juce::Graphics& g)
 {
+    PerfScope perfP (gPaint);
     // CAPA ESTATICA (fondo + caja de la grafica + rejilla + escalas): se dibuja una sola vez y solo se rehace si cambia el tamaño, la escala de dB o el rango de Hz
     {
         const float rangeNow = dbRange();
@@ -2954,17 +3028,29 @@ for (int b = 0; b < kNumBands; ++b) anyDyn = anyDyn || isDynActive (b);
 
 const int steps = cacheSteps;
 const bool haveCache = steps >= 2 && (int) totalDb.size() == steps + 1;
-if (haveCache)
-{   // reduccion de vertices: en los tramos casi planos no hace falta un punto por pixel (el trazo con grosor y esquinas redondeadas es lo que mas cuesta dibujar)
-    float lyC = 0.f, lyG = 0.f; int liC = 0, liG = 0;
-    for (int i = 0; i <= steps; ++i)
+if (haveCache && mode == 1)
+{   // curva total: solo se rehace (y se convierte en contorno) cuando cambian sus puntos; el trazo grueso de brillo era lo mas caro de cada repintado
+    size_t hk = 1469598103u;
+    auto mixk = [&] (size_t v) { hk ^= v + 0x9e3779b97f4a7c15ull + (hk << 6) + (hk >> 2); };
+    for (int i = 0; i <= steps; ++i) { mixk (std::hash<float>() (totalDb[(size_t) i])); mixk (std::hash<float>() (totalGhostDb[(size_t) i])); }
+    mixk ((size_t) steps); mixk (std::hash<float>() (dbRange())); mixk (std::hash<double>() (scale)); mixk ((size_t) dispI.getX()); mixk ((size_t) dispI.getY()); mixk ((size_t) dispI.getWidth()); mixk ((size_t) dispI.getHeight());
+    if (! totValid || hk != totKey)
     {
-        const float x = disp.getX() + disp.getWidth() * (float) i / (float) steps;
-        const float y  = dbToY (totalDb[(size_t) i]);
-        const float yG = dbToY (totalGhostDb[(size_t) i]);
-        if (i == 0) { curve.startNewSubPath (x, y); ghost.startNewSubPath (x, yG); lyC = y; lyG = yG; continue; }
-        if (i == steps || std::abs (y - lyC) >= 0.35f || i - liC >= 12)  { curve.lineTo (x, y);  lyC = y;  liC = i; }
-        if (i == steps || std::abs (yG - lyG) >= 0.35f || i - liG >= 12) { ghost.lineTo (x, yG); lyG = yG; liG = i; }
+        totKey = hk; totValid = true;
+        float lyC = 0.f, lyG = 0.f; int liC = 0, liG = 0;
+        for (int i = 0; i <= steps; ++i)
+        {   // reduccion de vertices: en los tramos casi planos no hace falta un punto por pixel
+            const float x = disp.getX() + disp.getWidth() * (float) i / (float) steps;
+            const float y  = dbToY (totalDb[(size_t) i]);
+            const float yG = dbToY (totalGhostDb[(size_t) i]);
+            if (i == 0) { curve.startNewSubPath (x, y); ghost.startNewSubPath (x, yG); lyC = y; lyG = yG; continue; }
+            if (i == steps || std::abs (y - lyC) >= 0.35f || i - liC >= 12)  { curve.lineTo (x, y);  lyC = y;  liC = i; }
+            if (i == steps || std::abs (yG - lyG) >= 0.35f || i - liG >= 12) { ghost.lineTo (x, yG); lyG = yG; liG = i; }
+        }
+        totGlow.clear(); totLine.clear(); totGhost.clear();
+        juce::PathStrokeType (7.f * s, juce::PathStrokeType::beveled, juce::PathStrokeType::butt).createStrokedPath (totGlow, curve);   // brillo suave: esquinas simples (mucho mas barato)
+        juce::PathStrokeType (2.2f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded).createStrokedPath (totLine, curve);
+        juce::PathStrokeType (1.2f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded).createStrokedPath (totGhost, ghost);
     }
 }
 // relleno translúcido de cada banda (su propia curva contra la línea de 0 dB), con el color de la banda
@@ -2976,33 +3062,45 @@ if (haveCache)
     {
         if (mode == 0 ? b == liveBand : b != liveBand) continue;
         if (! haveCache || ! magOn[(size_t) b] || ! isBandOn (b)) continue;
-        std::vector<float> xs, ys; float dev = 0.f;
-        for (int i = 0; i <= steps; ++i)
-        {
-            const float x = disp.getX() + disp.getWidth() * (float) i / (float) steps;
-            const float y = dbToY (magView[(size_t) b][(size_t) i]);
-            xs.push_back (x); ys.push_back (y); dev = juce::jmax (dev, std::abs (y - y0));
-        }
-        if (dev < 0.6f) continue;
-        juce::Path fill, edge;
-        fill.startNewSubPath (xs[0], y0);
-        // el borde solo se traza donde la curva se separa de 0 dB: asi no queda una linea de color cruzando todo el espectro
-        bool pen = false;
-        for (size_t i = 0; i < xs.size(); ++i)
-        {
-            fill.lineTo (xs[i], ys[i]);
-            const bool off = std::abs (ys[i] - y0) > 2.0f * (float) scale || (i > 0 && std::abs (ys[i - 1] - y0) > 2.0f * (float) scale);   // la raya del borde solo donde la curva se separa de verdad del 0 (las colas largas de BOOBTEC High no dibujan una linea suelta)
-            if (! off) { pen = false; continue; }
-            if (! pen) { edge.startNewSubPath (xs[i > 0 ? i - 1 : i], ys[i > 0 ? i - 1 : i]); pen = true; }
-            edge.lineTo (xs[i], ys[i]);
-        }
-        fill.lineTo (xs.back(), y0); fill.closeSubPath();
         const bool hot = b == selected || (multiSel & (1u << b)) != 0;
+        auto& pc = pcFill[(size_t) b];
+        const size_t key = gfxKey (b, steps, dispI, hot ? 2 : 1, nullptr);
+        if (! pc.valid || pc.key != key)
+        {   // la geometria de la banda solo se rehace si algo de ella cambio; el trazo se convierte en contorno una vez
+            pc.key = key; pc.valid = true; pc.empty = true; pc.a.clear(); pc.b.clear();
+            std::vector<float>& xs = gfxXs; std::vector<float>& ys = gfxYs; xs.clear(); ys.clear(); float dev = 0.f;
+            for (int i = 0; i <= steps; ++i)
+            {
+                const float x = disp.getX() + disp.getWidth() * (float) i / (float) steps;
+                const float y = dbToY (magView[(size_t) b][(size_t) i]);
+                xs.push_back (x); ys.push_back (y); dev = juce::jmax (dev, std::abs (y - y0));
+            }
+            if (dev >= 0.6f)
+            {
+                juce::Path fill, edge;
+                fill.startNewSubPath (xs[0], y0);
+                // el borde solo se traza donde la curva se separa de 0 dB: asi no queda una linea de color cruzando todo el espectro
+                bool pen = false;
+                for (size_t i = 0; i < xs.size(); ++i)
+                {
+                    fill.lineTo (xs[i], ys[i]);
+                    const bool off = std::abs (ys[i] - y0) > 2.0f * (float) scale || (i > 0 && std::abs (ys[i - 1] - y0) > 2.0f * (float) scale);   // la raya del borde solo donde la curva se separa de verdad del 0 (las colas largas de BOOBTEC High no dibujan una linea suelta)
+                    if (! off) { pen = false; continue; }
+                    if (! pen) { edge.startNewSubPath (xs[i > 0 ? i - 1 : i], ys[i > 0 ? i - 1 : i]); pen = true; }
+                    edge.lineTo (xs[i], ys[i]);
+                }
+                fill.lineTo (xs.back(), y0); fill.closeSubPath();
+                pc.a = fill;
+                juce::PathStrokeType ((hot ? 1.4f : 1.f) * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded).createStrokedPath (pc.b, edge);
+                pc.empty = false;
+            }
+        }
+        if (pc.empty) continue;
         const auto col = bandColour (b);
         g.setColour (col.withAlpha (juce::jmin (1.f, (hot ? 0.26f : 0.13f) * opFill)));
-        g.fillPath (fill);
+        g.fillPath (pc.a);
         g.setColour (col.withAlpha (hot ? 0.80f : 0.40f));
-        g.strokePath (edge, juce::PathStrokeType ((hot ? 1.4f : 1.f) * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.fillPath (pc.b);
     }
 }
 // sombra de color de cada banda dinámica: el hueco entre su curva en reposo y su curva con la dinámica a fondo (muy transparente)
@@ -3010,23 +3108,31 @@ for (int b = 0; b < kNumBands; ++b)
 {
     if (mode == 0 ? b == liveBand : b != liveBand) continue;
     if (! haveCache || ! magOn[(size_t) b] || ! isDynActive (b)) continue;
-    juce::Path sh, edge;
-    std::vector<float> xs, ys0, ys1;
-    for (int i = 0; i <= steps; ++i)
+    auto& pc = pcDyn[(size_t) b];
+    const size_t key = gfxKey (b, steps, dispI, 1, nullptr);
+    if (! pc.valid || pc.key != key)
     {
-        const float x = disp.getX() + disp.getWidth() * (float) i / (float) steps;
-        xs.push_back (x);
-        ys0.push_back (dbToY (magGhost[(size_t) b][(size_t) i]));
-        ys1.push_back (dbToY (magFull[(size_t) b][(size_t) i]));
+        pc.key = key; pc.valid = true; pc.empty = false; pc.a.clear(); pc.b.clear();
+        std::vector<float>& xs = gfxXs; std::vector<float>& ys0 = gfxYs; std::vector<float>& ys1 = gfxYs2; xs.clear(); ys0.clear(); ys1.clear();
+        for (int i = 0; i <= steps; ++i)
+        {
+            const float x = disp.getX() + disp.getWidth() * (float) i / (float) steps;
+            xs.push_back (x);
+            ys0.push_back (dbToY (magGhost[(size_t) b][(size_t) i]));
+            ys1.push_back (dbToY (magFull[(size_t) b][(size_t) i]));
+        }
+        juce::Path sh, edge;
+        for (size_t i = 0; i < xs.size(); ++i) { if (i == 0) { sh.startNewSubPath (xs[i], ys0[i]); edge.startNewSubPath (xs[i], ys1[i]); } else if (i + 1 < xs.size() && std::abs (ys0[i] - ys0[i - 1]) < 0.15f && std::abs (ys1[i] - ys1[i - 1]) < 0.15f && (i % 8) != 0) continue; else { sh.lineTo (xs[i], ys0[i]); edge.lineTo (xs[i], ys1[i]); } }
+        for (size_t i = xs.size(); i-- > 0;) sh.lineTo (xs[i], ys1[i]);
+        sh.closeSubPath();
+        pc.a = sh;
+        juce::PathStrokeType (1.f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded).createStrokedPath (pc.b, edge);
     }
-    for (size_t i = 0; i < xs.size(); ++i) { if (i == 0) { sh.startNewSubPath (xs[i], ys0[i]); edge.startNewSubPath (xs[i], ys1[i]); } else if (i + 1 < xs.size() && std::abs (ys0[i] - ys0[i - 1]) < 0.15f && std::abs (ys1[i] - ys1[i - 1]) < 0.15f && (i % 8) != 0) continue; else { sh.lineTo (xs[i], ys0[i]); edge.lineTo (xs[i], ys1[i]); } }
-    for (size_t i = xs.size(); i-- > 0;) sh.lineTo (xs[i], ys1[i]);
-    sh.closeSubPath();
     const auto col = dynShadowColour (b);
     g.setColour (col.withAlpha (juce::jmin (1.f, (b == selected ? 0.30f : 0.20f) * opShadow)));
-    g.fillPath (sh);
+    g.fillPath (pc.a);
     g.setColour (col.withAlpha (0.55f));
-    g.strokePath (edge, juce::PathStrokeType (1.f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.fillPath (pc.b);
 }
 // sombra azul propia del SP: hasta donde puede bajar la zona de la banda (profundidad x peso de la zona), debajo de su curva estatica
 for (int b = 0; b < kNumBands; ++b)
@@ -3035,34 +3141,42 @@ for (int b = 0; b < kNumBands; ++b)
     const auto sb = proc.readSpBand (b);
     if (! sb.active || ! haveCache || ! magOn[(size_t) b]) continue;
     const double gSp = spGain (b);
-    juce::Path sh, edge;
-    std::vector<float> xs, y0s, y1s;
-    for (int i = 0; i <= steps; ++i)
-    {
-        const float x = disp.getX() + disp.getWidth() * (float) i / (float) steps;
-        const double f = stepFreq[(size_t) i];
-        const double base = magGhost[(size_t) b][(size_t) i];
-        xs.push_back (x); y0s.push_back (dbToY ((float) base));
-        y1s.push_back (dbToY ((float) (base + sb.depthDb * spWeightAt (b, i, sb, f, gSp))));
-    }
-    bool inEdge = false;   // el borde azul solo se dibuja donde la sombra se separa de la curva de la banda (fuera de la Q no hay linea)
-    const float minGap = 1.6f * s;
-    for (size_t i = 0; i < xs.size(); ++i)
-    {
-        if (i == 0) sh.startNewSubPath (xs[i], y0s[i]); else sh.lineTo (xs[i], y0s[i]);
-        if (std::abs (y1s[i] - y0s[i]) > minGap)
-        {
-            if (! inEdge) { edge.startNewSubPath (xs[i], y1s[i]); inEdge = true; } else edge.lineTo (xs[i], y1s[i]);
-        }
-        else inEdge = false;
-    }
-    for (size_t i = xs.size(); i-- > 0;) sh.lineTo (xs[i], y1s[i]);
-    sh.closeSubPath();
+    auto& pc = pcSp[(size_t) b];
+    const size_t key = gfxKey (b, steps, dispI, 1, &sb);
     const auto spc = spShadowColour (b);
+    if (! pc.valid || pc.key != key)
+    {
+        pc.key = key; pc.valid = true; pc.empty = false; pc.a.clear(); pc.b.clear();
+        std::vector<float>& xs = gfxXs; std::vector<float>& y0s = gfxYs; std::vector<float>& y1s = gfxYs2; xs.clear(); y0s.clear(); y1s.clear();
+        for (int i = 0; i <= steps; ++i)
+        {
+            const float x = disp.getX() + disp.getWidth() * (float) i / (float) steps;
+            const double f = stepFreq[(size_t) i];
+            const double base = magGhost[(size_t) b][(size_t) i];
+            xs.push_back (x); y0s.push_back (dbToY ((float) base));
+            y1s.push_back (dbToY ((float) (base + sb.depthDb * spWeightAt (b, i, sb, f, gSp))));
+        }
+        juce::Path sh, edge;
+        bool inEdge = false;   // el borde azul solo se dibuja donde la sombra se separa de la curva de la banda (fuera de la Q no hay linea)
+        const float minGap = 1.6f * s;
+        for (size_t i = 0; i < xs.size(); ++i)
+        {
+            if (i == 0) sh.startNewSubPath (xs[i], y0s[i]); else sh.lineTo (xs[i], y0s[i]);
+            if (std::abs (y1s[i] - y0s[i]) > minGap)
+            {
+                if (! inEdge) { edge.startNewSubPath (xs[i], y1s[i]); inEdge = true; } else edge.lineTo (xs[i], y1s[i]);
+            }
+            else inEdge = false;
+        }
+        for (size_t i = xs.size(); i-- > 0;) sh.lineTo (xs[i], y1s[i]);
+        sh.closeSubPath();
+        pc.a = sh;
+        juce::PathStrokeType (1.f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded).createStrokedPath (pc.b, edge);
+    }
     g.setColour (spc.withAlpha (juce::jmin (1.f, (b == selected ? 0.30f : 0.20f) * opShadow)));
-    g.fillPath (sh);
+    g.fillPath (pc.a);
     g.setColour (spc.withAlpha (0.55f));
-    g.strokePath (edge, juce::PathStrokeType (1.f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.fillPath (pc.b);
     {   // asa del borde (se agarra y se arrastra): aro en la frecuencia de la banda
         const float xh = freqToX ((float) sb.freq);
         const int ih = juce::jlimit (0, steps, juce::roundToInt ((xh - disp.getX()) / disp.getWidth() * (float) steps));
@@ -3081,26 +3195,42 @@ for (int b = 0; b < kNumBands; ++b)
 if (mode == 1 && anyDyn)
 {
     g.setColour (juce::Colours::white.withAlpha (0.35f));
-    g.strokePath (ghost, juce::PathStrokeType (1.2f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.fillPath (totGhost);
 }
 if (mode == 1)
 {
     g.setColour (kPink.withAlpha (0.25f));
-    g.strokePath (curve, juce::PathStrokeType (7.f * s, juce::PathStrokeType::beveled, juce::PathStrokeType::butt));   // brillo suave: esquinas simples (mucho mas barato)
+    g.fillPath (totGlow);
     g.setColour (kPink2);
-    g.strokePath (curve, juce::PathStrokeType (2.2f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.fillPath (totLine);
 }
 
     };
-    if (layerStale)
+    // con Dynamic o SP activos las curvas cambian en CADA fotograma: rehacer y copiar una imagen de varios MB costaba ~10 veces mas que dibujar las bandas (ya en cache) directamente
+    bool curvesAnimated = proc.spRunning();
+    for (int b = 0; b < kNumBands && ! curvesAnimated; ++b) curvesAnimated = isDynActive (b) && isBandUsed (b);
+    if (curvesAnimated)
     {
-        layerVer = curveVer; layerLive = liveBand; layerOthers = othersHash; layerRange = dbRange(); layerSel = selected; layerMulti = multiSel; layerDrag = dragSpBand; layerScale = scale; layerCol = colVer; layerX = dispI.getX(); layerY = dispI.getY();
-        curveLayer = juce::Image (juce::Image::ARGB, juce::jmax (1, dispI.getWidth()), juce::jmax (1, dispI.getHeight()), true);
-        juce::Graphics lg (curveLayer);
-        lg.setOrigin (-dispI.getX(), -dispI.getY());
-        drawCurves (lg, 0);
+        if (! curveLayer.isNull()) curveLayer = juce::Image();   // al parar la animacion, la capa se rehace entera
+        juce::Graphics::ScopedSaveState ssDir (g);
+        g.reduceClipRegion (dispI);
+        drawCurves (g, 0);
     }
-    g.drawImageAt (curveLayer, dispI.getX(), dispI.getY());
+    else
+    {
+        if (layerStale)
+        {
+            layerVer = curveVer; layerLive = liveBand; layerOthers = othersHash; layerRange = dbRange(); layerSel = selected; layerMulti = multiSel; layerDrag = dragSpBand; layerScale = scale; layerCol = colVer; layerX = dispI.getX(); layerY = dispI.getY();
+            if (curveLayer.isNull() || curveLayer.getWidth() != juce::jmax (1, dispI.getWidth()) || curveLayer.getHeight() != juce::jmax (1, dispI.getHeight()))
+                curveLayer = juce::Image (juce::Image::ARGB, juce::jmax (1, dispI.getWidth()), juce::jmax (1, dispI.getHeight()), true);   // solo se reserva memoria si cambia el tamaño
+            else
+                curveLayer.clear (curveLayer.getBounds());   // se reutiliza la misma imagen: con Dynamic o SP la capa se rehace cada fotograma y reservar ~10 MB 60 veces por segundo era caro
+            juce::Graphics lg (curveLayer);
+            lg.setOrigin (-dispI.getX(), -dispI.getY());
+            drawCurves (lg, 0);
+        }
+        g.drawImageAt (curveLayer, dispI.getX(), dispI.getY());
+    }
     {   // la banda que se arrastra y la curva total se dibujan cada fotograma (son baratas); el resto sale de la imagen
         juce::Graphics::ScopedSaveState ssLive (g);
         g.reduceClipRegion (dispI);
@@ -3123,12 +3253,11 @@ if (mode == 1)
         const auto st = proc.readBandSettings (b);
         if (isBoobtec (st.type)) continue;
         const float amount = proc.dynAmount[(size_t) b].load();
-        const float rangeDyn = proc.apvts.getRawParameterValue (pid (b, "range"))->load();
+        const float rangeDyn = rawp (b, "range")->load();
         const auto node = nodePosition (b);
         const float y1 = dbToY (st.gain + rangeDyn * amount);
         g.setColour (kPink2.withAlpha (0.85f));
-        g.drawLine (node.x, node.y, node.x, y1, 2.f * s);
-        g.fillEllipse (node.x - 3.5f * s, y1 - 3.5f * s, 7.f * s, 7.f * s);
+        g.fillEllipse (node.x - 3.5f * s, y1 - 3.5f * s, 7.f * s, 7.f * s);   // solo el punto de la ganancia actual (sin la linea recta hasta el nodo)
         // asa de la curva de rango (la sombra): se arrastra arriba/abajo; encima de la ganancia = upward, debajo = downward
         const float yT = dbToY (st.gain + rangeDyn);
         g.setColour (kPink2.withAlpha (b == selected ? 0.95f : 0.55f));
