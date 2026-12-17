@@ -374,6 +374,7 @@ void TitCompProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     if (s.mode != lastMode)
     {   // al cambiar de modo, las dos ramas de la balistica parten del mismo valor y la memoria se reinicia: la reduccion no salta
         for (auto& b : bal) { b.ef = b.es = b.e; b.mem = 0.0; b.hold = 0; }
+        if (lastMode >= 0) { agSnap = true; agFastLeft = (int) (fsHost * 2.5); }   // Autogain: tras el cambio de modo, si la salida suena mas fuerte la correccion baja enseguida (sin susto)
         lastMode = s.mode;
     }
     const bool msMode = P (apvts, "ms") > 0.5f;
@@ -446,10 +447,15 @@ void TitCompProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         double outMs = 0.0;
         for (int ch = 0; ch < numCh; ++ch) { const double r = (double) main.getRMSLevel (ch, 0, total); outMs += r * r; }
         outMs /= (double) numCh;
+        const bool snapNow = agSnap;
+        if (agSnap) { if (outMs > agOut) agOut = outMs; agSnap = false; }   // cambio de modo: la medida de salida se pone al nivel real del modo nuevo si es mas alto (si es mas bajo, todo sigue como siempre)
         agOut = aSm * agOut + (1.0 - aSm) * outMs;
         const bool agOn = P (apvts, "autogain") > 0.5f;
         const double target = (agOn && agInPre > 1.0e-8 && agOut > 1.0e-10) ? std::clamp (10.0 * std::log10 (agInPre / agOut), -24.0, 24.0) : 0.0;
-        agDb += (target - agDb) * (1.0 - std::exp (-(double) total / (fsHost * 0.3)));
+        if (snapNow && target < agDb) agDb = target;   // en el propio bloque del cambio, si hay que bajar, baja de golpe
+        const double agTau = (agFastLeft > 0 && target < agDb) ? 0.04 : 0.3;   // solo tras un cambio de modo y solo hacia abajo la correccion baja rapido; subir y el resto, igual que siempre
+        if (agFastLeft > 0) agFastLeft = std::max (0, agFastLeft - total);
+        agDb += (target - agDb) * (1.0 - std::exp (-(double) total / (fsHost * agTau)));
         if (! agOn && std::abs (agDb) < 0.01) agDb = 0.0;
         const float ag1 = juce::Decibels::decibelsToGain ((float) agDb);
         autogainDb.store ((float) agDb, std::memory_order_relaxed);

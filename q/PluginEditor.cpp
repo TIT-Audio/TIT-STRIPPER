@@ -2283,14 +2283,18 @@ void TitQEditor::mouseExit (const juce::MouseEvent&)
 
 // peso de la sombra SP en el punto i de la rejilla: sigue la forma real de la curva de la banda (curva / ganancia), asi la sombra queda
 // paralela a la campana o al shelf (tambien cerca de Nyquist); con ganancia casi nula es la zona de la Q
-double TitQEditor::spWeightAt (int b, int i, const titq::SpBand& sb, double f) const
+double TitQEditor::spGain (int b) const
+{   // ganancia de la banda para la sombra SP (BOOBTEC no usa "gain": boost - atten). Se lee UNA vez por banda y fotograma, no por punto
+    const auto bs = proc.readBandSettings (b);
+    if (bs.type == BOOBTEC) return (double) bs.boost * kBoobtecDbPerStep - (double) bs.atten * kBoobtecAttDbPerStep;
+    if (bs.type == BOOBTECHigh) return (double) bs.boost * kBoobHighDbPerStep - (double) bs.atten * kBoobHighAttDbPerStep;
+    return (double) bs.gain;
+}
+double TitQEditor::spWeightAt (int b, int i, const titq::SpBand& sb, double f, double gIn) const
 {
     const double z = titq::SpectralEngine::zoneWeight (sb, f);
     if ((size_t) i >= magGhost[(size_t) b].size()) return z;
-    double g = (double) proc.readBandSettings (b).gain;
-    { const auto bs = proc.readBandSettings (b);   // BOOBTEC no usa "gain": la sombra sigue la forma real de su curva (boost - atten)
-      if (bs.type == BOOBTEC) g = (double) bs.boost * kBoobtecDbPerStep - (double) bs.atten * kBoobtecAttDbPerStep;
-      else if (bs.type == BOOBTECHigh) g = (double) bs.boost * kBoobHighDbPerStep - (double) bs.atten * kBoobHighAttDbPerStep; }
+    const double g = std::isnan (gIn) ? spGain (b) : gIn;
     const double ag = std::abs (g);
     if (ag <= 0.1) return z;
     const double t = juce::jlimit (0.0, 1.0, (ag - 0.1) / 0.9);                 // con ganancia casi nula se usa la zona de la Q; despues la forma real de la banda
@@ -3030,6 +3034,7 @@ for (int b = 0; b < kNumBands; ++b)
     if (mode == 0 ? b == liveBand : b != liveBand) continue;
     const auto sb = proc.readSpBand (b);
     if (! sb.active || ! haveCache || ! magOn[(size_t) b]) continue;
+    const double gSp = spGain (b);
     juce::Path sh, edge;
     std::vector<float> xs, y0s, y1s;
     for (int i = 0; i <= steps; ++i)
@@ -3038,7 +3043,7 @@ for (int b = 0; b < kNumBands; ++b)
         const double f = stepFreq[(size_t) i];
         const double base = magGhost[(size_t) b][(size_t) i];
         xs.push_back (x); y0s.push_back (dbToY ((float) base));
-        y1s.push_back (dbToY ((float) (base + sb.depthDb * spWeightAt (b, i, sb, f))));
+        y1s.push_back (dbToY ((float) (base + sb.depthDb * spWeightAt (b, i, sb, f, gSp))));
     }
     bool inEdge = false;   // el borde azul solo se dibuja donde la sombra se separa de la curva de la banda (fuera de la Q no hay linea)
     const float minGap = 1.6f * s;
@@ -3061,7 +3066,7 @@ for (int b = 0; b < kNumBands; ++b)
     {   // asa del borde (se agarra y se arrastra): aro en la frecuencia de la banda
         const float xh = freqToX ((float) sb.freq);
         const int ih = juce::jlimit (0, steps, juce::roundToInt ((xh - disp.getX()) / disp.getWidth() * (float) steps));
-        const double wh = spWeightAt (b, ih, sb, sb.freq);
+        const double wh = spWeightAt (b, ih, sb, sb.freq, gSp);
         const float yh = dbToY ((float) (magGhost[(size_t) b][(size_t) ih] + sb.depthDb * wh));
         g.setColour (spc.withAlpha (b == selected ? 0.95f : 0.55f));
         g.drawEllipse (xh - 5.f * s, yh - 5.f * s, 10.f * s, 10.f * s, 1.4f * s);

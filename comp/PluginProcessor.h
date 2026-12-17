@@ -92,6 +92,7 @@ private:
     juce::AudioBuffer<float> scBuf;
     float lastOutGain = 1.f, lastAutoGain = 1.f;
     double agIn = 0.0, agInPre = 0.0, agOut = 0.0, agDb = 0.0, autoBase = -30.0;   // Autogain / Auto Threshold: potencias medias suavizadas (~2 s)
+    bool agSnap = false; int agFastLeft = 0;   // Autogain: proteccion tras cambiar de modo
     int lastMode = -1;   // para unificar el estado de la balistica al cambiar de modo (sin saltos)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TitCompProcessor)
