@@ -6,15 +6,22 @@
 
 // Caja compacta de las secciones Dynamic / SP: sin flecha, texto centrado y corto. Con 2 opciones, un clic alterna entre ellas (no abre lista)
 // Numerito de ganancia del Solo (dB): rueda del raton o escribir; de -30 a +30 dB
-class SoloGainLabel : public juce::Label
+class SoloGainLabel : public juce::Label, private juce::Timer
 {
 public:
     std::function<void (double)> onWheelDb;     // paso en dB por cada muesca de la rueda
+    std::function<void()> onReset;              // doble clic: vuelve a 0 dB
+    void mouseUp (const juce::MouseEvent& e) override
+    {   // un clic: se abre para escribir (con una pequena espera por si es el primer clic de un doble clic)
+        if (e.mouseWasClicked() && e.getNumberOfClicks() == 1 && ! isBeingEdited() && contains (e.getPosition())) startTimer (260);
+    }
+    void mouseDoubleClick (const juce::MouseEvent&) override { stopTimer(); if (onReset) onReset(); }
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) override
     {
         const double d = (double) (w.deltaY != 0.f ? w.deltaY : 0.f);
         if (onWheelDb && d != 0.0) onWheelDb ((d > 0 ? 1.0 : -1.0) * (w.isSmooth ? juce::jmax (0.1, std::abs (d) * 3.0) : 1.0));
     }
+    void timerCallback() override { stopTimer(); showEditor(); }
     void paint (juce::Graphics& g) override
     {
         const auto r = getLocalBounds().toFloat().reduced (0.5f);
@@ -301,6 +308,7 @@ private:
     int dragBand = -1;
     // selección con recuadro (arrastrar en una zona vacía) y selección múltiple (Mayús/Ctrl + clic en un nodo)
     int histTick = 0;
+    int meterFps = 30;                  // velocidad del medidor del umbral (ajuste "spMeterFps")
     double uiHz = 30.0;                 // fotogramas por segundo de la interfaz (30 o 60, ajuste "fps"); los tiempos de las animaciones salen de este valor
     // anchura estéreo y lookahead, piano y "spectrum grab"
     juce::Slider widthSlider, laSlider;

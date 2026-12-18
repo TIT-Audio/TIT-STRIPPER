@@ -76,7 +76,7 @@ void TitQProcessor::prepareToPlay (double sampleRate, int)
     dryChunk.setSize (2, kChunk);
     spEngine.prepare (sampleRate); spActive = false;   // spActiveFlag NO se toca: al reiniciar el host por el cambio de latencia, hacerlo provocaba un bucle de reinicios
     soloFilter.reset();
-    soloBp.reset();
+    soloBp.reset(); soloEq.reset(); soloEqOk = false;
     soloF = soloQ = -1.0; soloKind = -1;
     lastOutGain = juce::Decibels::decibelsToGain (outParam->load());
     agPre = agPost = 0.0; agLast = 1.f;
@@ -513,21 +513,48 @@ void TitQProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         double q = 0.5;
         if (s.type == APTIT)
             q = juce::jlimit (0.3, 10.0, apTitQ ((double) s.gain));
-        else if (s.type == Bell || s.type == SLTIT || s.type == TIT250)
-            q = juce::jlimit (0.025, 40.0, (double) s.q);   // el solo llega hasta la Q maxima de la banda (40); antes se quedaba en 10 y no sonaba tan estrecho
+        else if (s.type == Bell || s.type == SLTIT || s.type == TIT250 || s.type == Notch || s.type == BandPass || s.type == AllPass)
+            q = juce::jlimit (0.025, 40.0, (double) s.q);   // el solo llega a la Q minima y maxima de la banda; las curvas con Q propia siguen la Q que se pone
         // en los cortes el solo escucha lo que se quita (Low Cut: por debajo de la frecuencia; High Cut: por encima), no una banda alrededor
         const int kind = (s.type == LowCut || s.type == SLTITLowCut) ? 1 : ((s.type == HighCut || s.type == SLTITHighCut) ? 2 : 0);
         if (kind != 0) q = 0.7071;
-        if (f != soloF || q != soloQ || kind != soloKind)
+        // curvas con forma propia (shelves, tilt, BOOBTEC, TIT SKY...): el solo es lo que la banda anade a la señal (banda - original), con su propia forma
+        const bool shaped = kind == 0 && (s.type == LowShelf || s.type == HighShelf || s.type == TiltShelf || s.type == TiltFlat || isBoobtec (s.type) || s.type == TITSKY
+                                          || isSltitShelf (s.type) || isApShelf (s.type));
+        if (shaped && (! soloEqOk || ! (soloEqSet == s) || soloEqFs != fs))
         {
-            if (kind == 0) soloBp.design (fs, f, q);       // banda: paso banda con los lados casi verticales (solo suena lo que esta dentro de la banda)
-            else           soloFilter.set (kind == 1 ? Biquad::lowpass (fs, f, q) : Biquad::highpass (fs, f, q));
-            soloF = f; soloQ = q; soloKind = kind;
+            soloEq.design (s, fs, 1.0);
+            double pk = 0.0;
+            for (int k = 0; k < 160; ++k) pk = std::max (pk, std::abs (std::pow (10.0, soloEq.magnitudeDb (20.0 * std::pow (1000.0, k / 159.0), fs) / 20.0) - 1.0));
+            soloEqScale = pk > 0.006 ? 1.0 / pk : 0.0;      // pico de la diferencia a 1 (como el paso banda); con ganancia casi nula no hay nada que escuchar
+            soloEqSet = s; soloEqFs = fs; soloEqOk = true; soloKind = -1;
+        }
+        const int kindUse = (shaped && soloEqScale > 0.0) ? 3 : kind;
+        if (kindUse == 3) { if (soloKind != 3) { soloEq.reset(); soloKind = 3; } }
+        else if (f != soloF || q != soloQ || kindUse != soloKind)
+        {
+            if (kindUse == 0) soloBp.design (fs, f, shaped ? 1.0 : q);   // banda: paso banda con los lados casi verticales (solo suena lo que esta dentro de la banda)
+            else              soloFilter.set (kindUse == 1 ? Biquad::lowpass (fs, f, q) : Biquad::highpass (fs, f, q));
+            soloF = f; soloQ = q; soloKind = kindUse;
         }
     };
 
     // el solo respeta el canal de la banda: Stereo = L y R, Mid = solo el mid (en ambos lados), Side = solo el side, L / R = solo ese canal
-    auto soloProc = [&] (float* x, int n, int ch) { if (soloKind == 0) soloBp.process (x, n, ch); else soloFilter.process (x, n, ch); };
+    auto soloProc = [&] (float* x, int n, int ch)
+    {
+        if (soloKind == 0) soloBp.process (x, n, ch);
+        else if (soloKind == 3)
+        {   // lo que anade la banda: (banda(x) - x) normalizado
+            float tmp[256]; const float sc = (float) soloEqScale;
+            for (int o = 0; o < n; o += 256)
+            {
+                const int m = std::min (256, n - o);
+                std::copy (x + o, x + o + m, tmp); soloEq.process (tmp, m, ch);
+                for (int i = 0; i < m; ++i) x[o + i] = (tmp[i] - x[o + i]) * sc;
+            }
+        }
+        else soloFilter.process (x, n, ch);
+    };
     auto soloApplyRaw = [&] (float* L, float* R, int n)
     {
         const int mode = R != nullptr ? juce::jlimit (0, 4, (int) std::lround (ptrs[(size_t) soloBand].chmode->load())) : 0;

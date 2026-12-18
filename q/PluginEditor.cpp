@@ -91,6 +91,7 @@ public:
         label (lblAnSc,    tr ("Ver el sidechain externo", "Show the external sidechain"));
         label (lblStartDb, tr ("Escala de dB al arrancar", "dB scale at startup"));
         label (lblFps,     tr ("Fotogramas por segundo de la interfaz", "Interface frames per second"));
+        label (lblSpMeter, tr ("Velocidad del medidor del umbral (THR) en SP y Dynamic (fotogramas por segundo)", "Threshold (THR) meter speed in SP and Dynamic (frames per second)"));
         label (lblGrow,    tr ("Escala de dB al arrastrar una banda", "dB scale when dragging a band"));
         label (lblHzMin,   tr ("Frecuencia mínima de la gráfica (Hz)", "Graph minimum frequency (Hz)"));
         label (lblHzMax,   tr ("Frecuencia máxima de la gráfica (Hz)", "Graph maximum frequency (Hz)"));
@@ -183,7 +184,10 @@ public:
         fpsBox.addItem (tr ("30 (menos procesador, por defecto)", "30 (less CPU, default)"), 1); fpsBox.addItem (tr ("60 (mas suave)", "60 (smoother)"), 2);
         fpsBox.setSelectedId (TitQProcessor::settingInt ("fps", 30) == 60 ? 2 : 1, juce::dontSendNotification);
         fpsBox.onChange = [this] { TitQProcessor::setSettingInt ("fps", fpsBox.getSelectedId() == 2 ? 60 : 30); };
-        for (auto* c : { &meterBox, &startDbBox, &growBox, &anViewBox, &anScBox, &fpsBox }) addAndMakeVisible (*c);
+        for (int v : { 10, 15, 20, 30, 60 }) spMeterBox.addItem (juce::String (v) + (v == 30 ? tr (" (por defecto)", " (default)") : juce::String()), v);
+        { const int cur = TitQProcessor::settingInt ("spMeterFps", 30); spMeterBox.setSelectedId (cur == 10 || cur == 15 || cur == 20 || cur == 60 ? cur : 30, juce::dontSendNotification); }
+        spMeterBox.onChange = [this] { TitQProcessor::setSettingInt ("spMeterFps", spMeterBox.getSelectedId()); };
+        for (auto* c : { &meterBox, &startDbBox, &growBox, &anViewBox, &anScBox, &fpsBox, &spMeterBox }) addAndMakeVisible (*c);
         // ---- colores de las sombras dinámicas (como TIT MB) ----
         label (lblColMode, tr ("Color de la sombra de cada banda", "Colour of each band's shadow"));
         label (lblColors,  tr ("Color de cada banda", "Colour of each band"));
@@ -458,6 +462,7 @@ private:
             head (tr ("General", "General"));
             row (lblAg,      agBox);
             row (lblFps,     fpsBox);
+            row (lblSpMeter, spMeterBox);
             row (lblLang,    langBox);
         }
         else if (tab == 1)
@@ -573,8 +578,8 @@ private:
     std::vector<std::pair<int, juce::String>> heads;
     juce::Array<juce::File> files;
 
-    juce::ComboBox anViewBox, anScBox, fpsBox;
-    juce::Label lblAnView, lblAnSc, lblFps;
+    juce::ComboBox anViewBox, anScBox, fpsBox, spMeterBox;
+    juce::Label lblAnView, lblAnSc, lblFps, lblSpMeter;
     juce::ComboBox presetBox, newTypeBox, bandBox, meterBox, startDbBox, growBox, colModeBox, agBox, langBox, hzMinBox, hzMaxBox;
     juce::TextButton colBtn[titq::kNumBands], rngBtn[6];
     juce::TextEditor rngFrom[6], rngTo[6];
@@ -864,9 +869,13 @@ TitQEditor::TitQEditor (TitQProcessor& p) : AudioProcessorEditor (&p), proc (p)
     groupApply (onBtn, "on"); groupApply (soloBtn, "solo"); groupApply (dynBtn, "dyn"); groupApply (spBtn, "sp");
     addAndMakeVisible (typeBox); addAndMakeVisible (onBtn); addAndMakeVisible (soloBtn); addAndMakeVisible (dynBtn); addAndMakeVisible (spBtn);
     // ganancia de escucha del solo (dB): rueda del raton o escribir el valor; de -30 a +30 dB
-    soloGainLbl.setEditable (false, true, false);
+    soloGainLbl.setEditable (false, false, false);
+    soloGainLbl.setColour (juce::Label::textColourId, juce::Colours::white); soloGainLbl.setColour (juce::Label::backgroundColourId, juce::Colours::black);
+    soloGainLbl.setColour (juce::TextEditor::textColourId, juce::Colours::white); soloGainLbl.setColour (juce::TextEditor::backgroundColourId, juce::Colour (0xff10040b));
+    soloGainLbl.setColour (juce::TextEditor::highlightColourId, kPink.withAlpha (0.5f));
+    soloGainLbl.onReset = [this] { setSoloGainDb (0.0); };
     soloGainLbl.setJustificationType (juce::Justification::centred);
-    soloGainLbl.setTooltip (tr ("Ganancia del Solo (dB): solo cambia el volumen de la escucha. Rueda del raton o doble clic para escribir (de -30 a +30)", "Solo gain (dB): only changes the listening level. Mouse wheel or double-click to type (-30 to +30)"));
+    soloGainLbl.setTooltip (tr ("Ganancia del Solo (dB): solo cambia el volumen de la escucha. Rueda del raton, un clic para escribir, doble clic para volver a 0 (de -30 a +30)", "Solo gain (dB): only changes the listening level. Mouse wheel, click to type, double-click to reset to 0 (-30 to +30)"));
     soloGainLbl.onWheelDb = [this] (double d) { setSoloGainDb (proc.soloGainDb.load() + d); };
     soloGainLbl.onEditorShow = [this] { if (auto* e = soloGainLbl.getCurrentTextEditor()) { e->setText (juce::String ((double) proc.soloGainDb.load(), 1), false); e->selectAll(); } };
     soloGainLbl.onTextChange = [this] { setSoloGainDb (soloGainLbl.getText().retainCharacters ("-+.,0123456789").replaceCharacter (',', '.').getDoubleValue()); };
@@ -2048,8 +2057,13 @@ void TitQEditor::timerCallback()
         const bool used = isBandUsed (selected);
         const bool dOn = used && rawp (selected, "dyn")->load() > 0.5f && isBandOn (selected);
         const bool sOn = used && rawp (selected, "sp")->load() > 0.5f && isBandOn (selected);
-        setMeter (kThr,   dOn ? (double) proc.dynLevelDb[(size_t) selected].load() : -200.0, dOn);
-        setMeter (kSpThr, sOn ? (double) proc.spLevelDb (selected) : -200.0, sOn);
+        // el medidor se refresca a su propia velocidad (Ajustes, 30 por defecto): no hace falta repintar el mando en cada fotograma
+        const int meterEvery = juce::jmax (1, juce::roundToInt (uiHz / (double) juce::jlimit (10, 60, meterFps)));
+        if (((tick + 1) % meterEvery) == 0 || (! dOn && ! sOn))
+        {
+            setMeter (kThr,   dOn ? (double) proc.dynLevelDb[(size_t) selected].load() : -200.0, dOn);
+            setMeter (kSpThr, sOn ? (double) proc.spLevelDb (selected) : -200.0, sOn);
+        }
     }
 
 
@@ -2076,6 +2090,7 @@ void TitQEditor::timerCallback()
     if ((tick % (int) (uiHz / 10.0)) == 0) edgeShrink();
     if ((tick % (int) uiHz) == 0)
     {
+        meterFps = TitQProcessor::settingInt ("spMeterFps", 30);
         const double want = TitQProcessor::settingInt ("fps", 30) == 60 ? 60.0 : 30.0;   // cambio de fotogramas hecho en Settings: se aplica al momento
         if (want != uiHz) { uiHz = want; startTimerHz ((int) uiHz); }
     }

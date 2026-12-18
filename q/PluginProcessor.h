@@ -137,7 +137,8 @@ private:
 
     titq::Biquad soloFilter;
     float soloGainSm = 1.f;                                   // ganancia del solo ya aplicada (rampa entre bloques)
-    titq::SoloBand soloBp;          // solo de una banda (paso banda de lados casi verticales); soloFilter se usa solo en los cortes
+    titq::SoloBand soloBp;
+    titq::EqBand soloEq; titq::BandSettings soloEqSet; double soloEqFs = 0.0, soloEqScale = 1.0; bool soloEqOk = false;   // solo de las curvas con forma propia          // solo de una banda (paso banda de lados casi verticales); soloFilter se usa solo en los cortes
     double soloF = -1.0, soloQ = -1.0; int soloKind = -1;
     juce::AudioBuffer<float> dryChunk;
     float lastOutGain = 1.f;
