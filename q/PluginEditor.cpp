@@ -154,6 +154,7 @@ public:
         opSlider (opFill,   lblOpFill,   tr ("Opacidad del relleno de cada banda", "Opacity of each band's fill"), "opFill", 100, 200);
         opSlider (opShadow, lblOpShadow, tr ("Opacidad de las sombras", "Opacity of the shadows"), "opShadow", 100, 200);
         opSlider (opNode,   lblOpNode,   tr ("Opacidad del indicador del nodo (Hz/dB/Q)", "Node indicator opacity (Hz/dB/Q)"), "opNode", 45, 100);
+        opSlider (opSpec,   lblOpSpec,   tr ("Opacidad del espectro (analizador)", "Spectrum (analyzer) opacity"), "opSpec", 100, 300);
         label (lblAg,      tr ("Autogain al crear el plugin", "Auto Gain when the plugin is created"));
         agBox.addItem (tr ("Apagado (por defecto)", "Off (default)"), 1); agBox.addItem (tr ("Encendido", "On"), 2);
         agBox.setSelectedId (TitQProcessor::settingInt ("autogain", 0) == 1 ? 2 : 1, juce::dontSendNotification);
@@ -468,7 +469,7 @@ private:
         else if (tab == 1)
         {
             head (tr ("Transparencias", "Transparency"));
-            row (lblOpPanel, opPanel); row (lblOpFill, opFill); row (lblOpShadow, opShadow); row (lblOpNode, opNode);
+            row (lblOpPanel, opPanel); row (lblOpFill, opFill); row (lblOpShadow, opShadow); row (lblOpNode, opNode); row (lblOpSpec, opSpec);
             head (tr ("Animaciones", "Animations"));
             animPanelTgl.setBounds (lx, y, 616, 26); show (animPanelTgl); y += 34;
             head (tr ("Colores de las sombras", "Shadow colours"));
@@ -589,10 +590,10 @@ private:
     juce::Label lblAnPost, lblAnPre, lblAnScC, lblThrM;
     juce::TextButton defaultBtn, saveBtn, deleteBtn, folderBtn;
     juce::TextEditor nameEd;
-    juce::Slider popupMsSl, defRangeSl, defSpRangeSl, newSlope, wheelSpeed, opPanel, opFill, opShadow, opNode, growMsSl, animMsSl;
+    juce::Slider popupMsSl, defRangeSl, defSpRangeSl, newSlope, wheelSpeed, opPanel, opFill, opShadow, opNode, opSpec, growMsSl, animMsSl;
     juce::Label lblGrowMs, lblShrink, lblAnimMs, lblDefRange, lblDefSpRange, lblPopupMs;
     juce::ComboBox shrinkBox;
-    juce::Label lblOpPanel, lblOpFill, lblOpShadow, lblOpNode;
+    juce::Label lblOpPanel, lblOpFill, lblOpShadow, lblOpNode, lblOpSpec;
     juce::ToggleButton gainClick, wheelOn, animPanelTgl;
     juce::Label lblType, lblSlope, lblBand, lblWheel, lblZones, lblMeter, lblStartDb, lblGrow, lblAg, lblLang, lblHzMin, lblHzMax;
     std::array<ZoneRow, ClickConfig::kNumZones> rows;
@@ -1675,6 +1676,7 @@ void TitQEditor::reloadColours()
     opFill   = juce::jlimit (0, 200, TitQProcessor::settingInt ("opFill", 100)) / 100.f;
     opShadow = juce::jlimit (0, 200, TitQProcessor::settingInt ("opShadow", 100)) / 100.f;
     opNode   = juce::jlimit (0, 100, TitQProcessor::settingInt ("opNode", 45)) / 100.f;
+    opSpec   = juce::jlimit (0, 300, TitQProcessor::settingInt ("opSpec", 100)) / 100.f;
     popupMs  = juce::jlimit (0, 5000, TitQProcessor::settingInt ("popupMs", 800));
     hzMinSet = TitQProcessor::settingInt ("hzMin", 20);
     hzMaxSet = TitQProcessor::settingInt ("hzMax", 21000);
@@ -3016,19 +3018,19 @@ void TitQEditor::paint (juce::Graphics& g)
     {
         juce::Graphics::ScopedSaveState save (g);
         g.reduceClipRegion (disp.toNearestInt());
-        g.setColour (anaPreC.withAlpha (0.06f));
+        g.setColour (anaPreC.withAlpha (juce::jmin (1.f, 0.06f * opSpec)));
         g.fillPath (spFillPre);
-        g.setColour (anaPreC.withAlpha (0.22f));
+        g.setColour (anaPreC.withAlpha (juce::jmin (1.f, 0.22f * opSpec)));
         g.strokePath (spLinePre, juce::PathStrokeType (1.f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         if (! spLineSc.isEmpty())   // entrada de sidechain externo (azul): para ver donde choca con la senal
         {
-            g.setColour (anaScC.withAlpha (0.10f)); g.fillPath (spFillSc);
-            g.setColour (anaScC.withAlpha (0.65f)); g.strokePath (spLineSc, juce::PathStrokeType (1.1f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour (anaScC.withAlpha (juce::jmin (1.f, 0.10f * opSpec))); g.fillPath (spFillSc);
+            g.setColour (anaScC.withAlpha (juce::jmin (1.f, 0.65f * opSpec))); g.strokePath (spLineSc, juce::PathStrokeType (1.1f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
 
-        g.setColour (anaPostFill.withAlpha (0.16f));
+        g.setColour (anaPostFill.withAlpha (juce::jmin (1.f, 0.16f * opSpec)));
         g.fillPath (spFillPost);
-        g.setColour (anaPostLine.withAlpha (0.55f));
+        g.setColour (anaPostLine.withAlpha (juce::jmin (1.f, 0.55f * opSpec)));
         g.strokePath (spLinePost, juce::PathStrokeType (1.2f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
 

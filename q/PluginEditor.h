@@ -156,7 +156,7 @@ private:
     int holdBand = -1; juce::uint32 holdUntil = 0; int popupMs = 800;   // indicador del nodo que se queda un momento
     bool nodePopup (int pb, juce::Rectangle<float>& box, juce::String* txt, int* knobOf, int& n) const;
     int popupBand() const;
-    float opPanel = 0.30f, opFill = 1.f, opShadow = 1.f, opNode = 0.45f;          // opacidades editables en Ajustes
+    float opPanel = 0.30f, opFill = 1.f, opShadow = 1.f, opNode = 0.45f, opSpec = 1.f;          // opacidades editables en Ajustes
     bool panelClosed = false;;
     juce::TextButton closeBtn { "x" };
     void timerCallback() override;
