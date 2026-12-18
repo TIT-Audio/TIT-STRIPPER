@@ -514,7 +514,7 @@ void TitQProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         if (s.type == APTIT)
             q = juce::jlimit (0.3, 10.0, apTitQ ((double) s.gain));
         else if (s.type == Bell || s.type == SLTIT || s.type == TIT250)
-            q = juce::jlimit (0.3, 40.0, (double) s.q);   // el solo llega hasta la Q maxima de la banda (40); antes se quedaba en 10 y no sonaba tan estrecho
+            q = juce::jlimit (0.025, 40.0, (double) s.q);   // el solo llega hasta la Q maxima de la banda (40); antes se quedaba en 10 y no sonaba tan estrecho
         // en los cortes el solo escucha lo que se quita (Low Cut: por debajo de la frecuencia; High Cut: por encima), no una banda alrededor
         const int kind = (s.type == LowCut || s.type == SLTITLowCut) ? 1 : ((s.type == HighCut || s.type == SLTITHighCut) ? 2 : 0);
         if (kind != 0) q = 0.7071;

@@ -1461,11 +1461,12 @@ void TitQEditor::layoutPanel()
 
     for (int i = 0; i < kNumKnobs; ++i) { knobs[(size_t) i].l.setVisible (false); { auto cap = knobCaption (i); if (k2[i] || k3[i]) cap = shortCaption (i); knobs[(size_t) i].l.setText (cap, juce::dontSendNotification); } }
     if (boobHigh) { knobs[kQ].l.setText (tr ("Ancho", "Bandwidth"), juce::dontSendNotification); knobs[kSlope].l.setText ("Attit Sel", juce::dontSendNotification); }
-    juce::Component* const panelComps[] = { &typeBtn, &onBtn, &soloBtn, &soloGainLbl, &dynBtn, &spBtn, &chBox, &prevBtn, &nextBtn, &bandBtn, &closeBtn, &slopeBox, &expandBtn, &spTab, &dyTab,
+    juce::Component* const panelComps[] = { &typeBtn, &onBtn, &soloBtn, &dynBtn, &spBtn, &chBox, &prevBtn, &nextBtn, &bandBtn, &closeBtn, &slopeBox, &expandBtn, &spTab, &dyTab,
                                             &scSrcBox, &dirBox, &freeBtn, &spDirBox, &spSrcBox, &spFreeBtn, &spTiltBtn, &autoRelBtn, &autoThrBtn, &spAutoThrBtn, &spAutoRelBtn };
     for (auto* c : panelComps) c->setVisible (false);
     for (auto& k : knobs) k.s.setVisible (false);
     scWarn.setVisible (false);
+    soloGainLbl.setVisible (show);   // el numerito del solo NO se oculta y se vuelve a mostrar en cada pasada (cerraba el campo de texto mientras se escribia)
     if (! show) { valueEd.setVisible (false); shownL = shownR = 0.0; targetL = targetR = 0; return; }
 
     const auto d = displayArea().toNearestInt();
@@ -1515,7 +1516,7 @@ void TitQEditor::layoutPanel()
     nextBtn.setBounds (xr - S (22), ty, S (22), th); xr -= S (22) + gp;
     bandBtn.setBounds (xr - S (60), ty, S (60), th); xr -= S (60) + gp;
     prevBtn.setBounds (xr - S (22), ty, S (22), th);
-    for (auto* c : { (juce::Component*) &typeBtn, (juce::Component*) &onBtn, (juce::Component*) &soloBtn, (juce::Component*) &soloGainLbl, (juce::Component*) &chBox,
+    for (auto* c : { (juce::Component*) &typeBtn, (juce::Component*) &onBtn, (juce::Component*) &soloBtn, (juce::Component*) &chBox,
                      (juce::Component*) &prevBtn, (juce::Component*) &nextBtn, (juce::Component*) &bandBtn, (juce::Component*) &closeBtn })
         c->setVisible (true);
     dynBtn.setVisible (! noGain); spBtn.setVisible (! noGain);
