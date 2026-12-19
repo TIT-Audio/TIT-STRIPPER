@@ -172,8 +172,8 @@ jobs:
         with:
           name: TITSTRIPPER-all
           path: TITSTRIPPER/
-      - name: Publish release (con un tag v* o con [release] en el mensaje del commit)
-        if: startsWith(github.ref, 'refs/tags/v') || contains(github.event.head_commit.message, '[release]')
+      - name: Publish release (cada subida a main actualiza la Release; tambien con un tag v*)
+        if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           name: TIT STRIPPER v0.1.0
