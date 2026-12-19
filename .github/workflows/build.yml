@@ -135,6 +135,20 @@ jobs:
           name: zip-${{ matrix.id }}
           path: TITSTRIPPER-*.zip
 
+      # Cada sistema sube su zip a la Release en cuanto termina (sin esperar a los demas)
+      - name: Subir a la Release (cada sistema, en cuanto termina)
+        if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir rel
+          for f in TITSTRIPPER-*.zip; do n=$(echo "$f" | sed "s/-${{ matrix.id }}//"); cp "$f" "rel/$n"; done
+          ls -la rel
+          gh release create "v0.1.0" --title "TIT STRIPPER v0.1.0" --notes-file RELEASE_NOTES.md --target "$GITHUB_SHA" 2>/dev/null || true
+          sleep 5
+          gh release upload "v0.1.0" rel/*.zip --clobber
+
       # Paquete de Windows listo en cuanto termina su build, sin esperar a los Macs (que a veces tardan horas en cola)
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Windows'
