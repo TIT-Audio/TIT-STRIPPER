@@ -1,5 +1,7 @@
 # TIT STRIPPER
 
+**Download all TIT Audio plugins / Descarga todos los plugins de TIT Audio: <https://tit-audio.github.io/>**
+
 **Free channel strip (VST3 for Windows and macOS, AU for macOS)** with three modules in one plugin: **Gate/Expander**, **TIT COMP** (the compressor with all its modes) and **TIT Q** (the 32-band dynamic equaliser with spectral dynamics). Reorder the modules as you like and save the whole strip as a preset. No registration, no ads, no limits.
 
 ![TIT STRIPPER, compressor module](docs/tit-stripper-comp.jpg)
