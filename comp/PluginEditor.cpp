@@ -146,7 +146,7 @@ TitCompEditor::TitCompEditor (TitCompProcessor& p) : AudioProcessorEditor (&p), 
     presetMenuBtn.onClick = [this] { showPresetMenu(); };
     refreshPresets();
     addAndMakeVisible (listenBtn); addAndMakeVisible (autoGainBtn); addAndMakeVisible (autoThrBtn); addAndMakeVisible (autoBtn); addAndMakeVisible (onBtn); addAndMakeVisible (deleteBtn);
-    addChildComponent (fastBtn); addChildComponent (loudBtn); addChildComponent (oldBtn); addChildComponent (kneeBtn);
+    addChildComponent (fastBtn); addChildComponent (allBtn); addChildComponent (optLimBtn); addChildComponent (loudBtn); addChildComponent (oldBtn); addChildComponent (kneeBtn);
     kneeBtn.onClick = [this] { const int k = (juce::roundToInt (proc.apvts.getRawParameterValue ("apknee")->load()) + 1) % 3; setParamGesture ("apknee", (float) k); };
     loudBtn.onClick = [this] { const int k = (juce::roundToInt (proc.apvts.getRawParameterValue ("apthrust")->load()) + 1) % 3; setParamGesture ("apthrust", (float) k); };
     autoGainBtn.setTooltip (tr ("Autogain: iguala el nivel de salida al de entrada", "Autogain: matches the output level to the input level"));
@@ -170,6 +170,8 @@ TitCompEditor::TitCompEditor (TitCompProcessor& p) : AudioProcessorEditor (&p), 
     autoGainAtt = std::make_unique<ButtonAtt> (proc.apvts, "autogain", autoGainBtn);
     autoThrAtt  = std::make_unique<ButtonAtt> (proc.apvts, "autothr", autoThrBtn);
     fastAtt     = std::make_unique<ButtonAtt> (proc.apvts, "slfast", fastBtn);
+    allAtt      = std::make_unique<ButtonAtt> (proc.apvts, "fetall", allBtn);
+    optLimAtt   = std::make_unique<ButtonAtt> (proc.apvts, "optlimit", optLimBtn);
     oldAtt      = std::make_unique<ButtonAtt> (proc.apvts, "apold", oldBtn);
 
     deleteBtn.onClick = [this] { deleteBand (selected); };
@@ -379,8 +381,8 @@ void TitCompEditor::applyModePreset (int mode)
     static const P presets[NumModes] = {
         { 4.0,  6.0, 10.0,  120.0, 0.0 },   // Clean (no se toca)
         { 4.0,  4.0,  3.0,  300.0, 0.0 },   // VCA TIT (rodilla ~4 dB medida)
-        { 4.0,  3.0,  0.2,  200.0, 0.0 },   // FET TIT
-        { 4.0,  3.0,  0.15, 180.0, 0.0 },   // FET TIT B
+        { 4.0,  3.0,  0.02,  50.0, 0.0 },   // FET TIT (arranque: ataque y release al minimo)
+        { 4.0,  3.0,  0.02,  50.0, 0.0 },   // FET TIT B (arranque: ataque y release al minimo)
         { 3.0, 12.0, 10.0, 1500.0, 0.0 },   // OP TIT
         { 6.5, 9.0,  1.5,  100.0, 0.0 },   // FAIR TIT (variable-mu medido)
         { 2.0, 20.0, 1.0,  500.0, 0.0 },   // TIT MU
@@ -395,8 +397,8 @@ void TitCompEditor::applyModePreset (int mode)
     if (prevMode == UP && mode != UP) setParamGesture ("range", 60.f);   // el Range de UPWARD (aumento maximo) no se arrastra a los otros modos
     if (mode == Clean || mode == DIG) { setParamGesture ("thr", -18.f); if (mode == DIG) { setParamGesture ("dknee", 6.f); setParamGesture ("ratio", 4.f); setParamGesture ("attack", 10.f); setParamGesture ("release", 120.f); } return; }
     if (mode == VCA)  setParamGesture ("thr", 15.f);
-    if (mode == FET || mode == FETB) { setParamGesture ("fin", 12.f); setParamGesture ("fout", 29.f); }
-    if (mode == OPTO) { setParamGesture ("pr", 40.f); setParamGesture ("gain", 26.f); }
+    if (mode == FET || mode == FETB) { setParamGesture ("fin", 2.6f); setParamGesture ("fout", 32.2f); }
+    if (mode == OPTO) { setParamGesture ("pr", 32.5f); setParamGesture ("gain", 30.8f); setParamGesture ("optlimit", 0.f); }
     if (mode == MU) { setParamGesture ("mutrim", 0.f); setParamGesture ("muthr", 10.f); setParamGesture ("muatt", 3.f); setParamGesture ("murec", 3.f);
                       setParamGesture ("mumk", 0.f); setParamGesture ("mufilt", 0.f); setParamGesture ("mix", 100.f); setParamGesture ("link", 100.f); }
     if (mode == DXX) { setParamGesture ("thr", -8.7f); setParamGesture ("dxcomp", 4.f); setParamGesture ("mix", 100.f); }
@@ -404,6 +406,7 @@ void TitCompEditor::applyModePreset (int mode)
     if (mode == UP) { setParamGesture ("thr", -40.f); setParamGesture ("range", 12.f); setParamGesture ("mix", 100.f); setParamGesture ("link", 100.f); }
     if (mode == AP) { setParamGesture ("apthr", 10.f); setParamGesture ("apratio", 4.f); setParamGesture ("apknee", 0.f); setParamGesture ("apthrust", 0.f); setParamGesture ("apold", 0.f); }
     if (mode == SL) { setParamGesture ("slthr", 10.f); setParamGesture ("slratio", 4.f); setParamGesture ("slfast", 0.f); }
+    if (mode == FET || mode == FETB) setParamGesture ("fetall", 0.f);
     const auto& p = presets[mode];
     setParamGesture ("ratio",   (float) p.ratio);
     setParamGesture ("knee",    (float) p.knee);
@@ -520,7 +523,9 @@ void TitCompEditor::layoutKnobs()
     // botones Auto Release (y Fast Attack del SL TIT) justo debajo del mando de release
     const auto specs = slotSpecs (slotMode);
     for (int i = 0; i < (int) specs.size() && i < 8; ++i)
-        if (juce::String (specs[(size_t) i].id) == "release")
+        if (juce::String (specs[(size_t) i].id) == "ratio")
+            allBtn.setBounds (knobs[(size_t) i].s.getX(), S (466), S (90), S (22));
+        else if (juce::String (specs[(size_t) i].id) == "release")
         {
             autoBtn.setBounds (knobs[(size_t) i].s.getX(), S (466), S (90), S (22));
             fastBtn.setBounds (knobs[(size_t) i].s.getX(), S (466), S (110), S (22));
@@ -534,7 +539,7 @@ void TitCompEditor::enforceModeLimits()
     titc::Settings s;
     s.mode = (int) std::lround (raw ("mode"));
     s.ratio = raw ("ratio"); s.knee = raw ("knee"); s.attackMs = raw ("attack"); s.releaseMs = raw ("release");
-    s.holdMs = raw ("hold"); s.autoRel = raw ("autorel") > 0.5; s.slFast = raw ("slfast") > 0.5;
+    s.holdMs = raw ("hold"); s.autoRel = raw ("autorel") > 0.5; s.slFast = raw ("slfast") > 0.5; s.fetAll = raw ("fetall") > 0.5; s.optLimit = raw ("optlimit") > 0.5;
     s.apKnee = (int) std::lround (raw ("apknee")); s.apThrust = (int) std::lround (raw ("apthrust"));
     titc::Settings c = s;
     titc::constrain (c);
@@ -567,6 +572,9 @@ void TitCompEditor::enforceModeLimits()
     autoBtn.setVisible (lk.autoRel);
     en (autoBtn, lk.autoRel);
     fastBtn.setVisible (s.mode == SL);
+    allBtn.setVisible (s.mode == FET || s.mode == FETB);
+    optLimBtn.setVisible (s.mode == OPTO);
+    if (s.mode == OPTO) { auto S3 = [this] (int v) { return juce::roundToInt ((double) v * scale); }; optLimBtn.setBounds (S3 (60), S3 (466), S3 (110), S3 (22)); }
     loudBtn.setVisible (s.mode == AP); oldBtn.setVisible (s.mode == AP); kneeBtn.setVisible (s.mode == AP);
     if (s.mode == AP)
     {

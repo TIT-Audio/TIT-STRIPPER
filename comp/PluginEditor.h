@@ -116,13 +116,13 @@ private:
     juce::ComboBox osBox, modeBox, scSrcBox, dbBox, typeBox, presetBox, msBox;
     juce::TextButton savePresetBtn { "Save" }, presetMenuBtn { "..." };
     std::unique_ptr<juce::FileChooser> chooser;
-    juce::ToggleButton listenBtn { "SC Listen" }, onBtn { "On" }, autoBtn { "Auto" }, autoGainBtn { "Autogain" }, autoThrBtn { "Auto Thr" }, fastBtn { "Fast Attack" }, oldBtn { "Type Old" };
+    juce::ToggleButton listenBtn { "SC Listen" }, onBtn { "On" }, autoBtn { "Auto" }, autoGainBtn { "Autogain" }, autoThrBtn { "Auto Thr" }, fastBtn { "Fast Attack" }, allBtn { "ALL" }, optLimBtn { "Limit" }, oldBtn { "Type Old" };
     juce::TextButton kneeBtn { "Knee Hard" }, loudBtn { "Thrust Med" };
     juce::TextButton abBtn { "A" }, undoBtn { "<" }, redoBtn { ">" };
     juce::TextButton deleteBtn { "Delete" };
     juce::Label scWarn;
     std::unique_ptr<ComboAtt> osAtt, modeAtt, scSrcAtt, dbAtt, typeAtt, msAtt;
-    std::unique_ptr<ButtonAtt> listenAtt, onAtt, autoAtt, autoGainAtt, autoThrAtt, fastAtt, oldAtt;
+    std::unique_ptr<ButtonAtt> listenAtt, onAtt, autoAtt, autoGainAtt, autoThrAtt, fastAtt, allAtt, optLimAtt, oldAtt;
 
     int selected = 0;
     int page = 0;   // pagina del EQ del sidechain: 0 ST (L+R), 1 L, 2 R, 3 M, 4 S

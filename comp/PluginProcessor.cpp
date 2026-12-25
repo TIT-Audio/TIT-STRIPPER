@@ -46,7 +46,7 @@ Settings TitCompProcessor::readSettings() const
     s.fin = P (apvts, "fin"); s.fout = P (apvts, "fout"); s.pr = P (apvts, "pr"); s.gain = P (apvts, "gain");
     s.muTrim = P (apvts, "mutrim"); s.muThr = P (apvts, "muthr"); s.muAtt = P (apvts, "muatt"); s.muRec = P (apvts, "murec");
     s.dxComp = P (apvts, "dxcomp"); s.muMk = P (apvts, "mumk"); s.muFilt = P (apvts, "mufilt");
-    s.slThr = P (apvts, "slthr"); s.slRatio = P (apvts, "slratio"); s.slFast = P (apvts, "slfast") > 0.5f;
+    s.slThr = P (apvts, "slthr"); s.slRatio = P (apvts, "slratio"); s.slFast = P (apvts, "slfast") > 0.5f; s.fetAll = P (apvts, "fetall") > 0.5f; s.optLimit = P (apvts, "optlimit") > 0.5f;
     s.apThr = P (apvts, "apthr"); s.apRatio = P (apvts, "apratio"); s.apKnee = juce::roundToInt (P (apvts, "apknee"));
     s.apThrust = juce::roundToInt (P (apvts, "apthrust")); s.apOld = P (apvts, "apold") > 0.5f;
     s.vin = P (apvts, "vin"); s.vthr = P (apvts, "vthr"); s.outParam = P (apvts, "out");
@@ -82,8 +82,9 @@ void TitCompProcessor::prepareToPlay (double sampleRate, int)
     for (auto& d : delayBuf) d.assign ((size_t) maxDelay, 0.f);
     delayPos = 0;
     for (auto& b : bal) b.reset();
+    optLpL = { 0.0, 0.0 }; optLpH = { 0.0, 0.0 }; optX1 = { 0.0, 0.0 };
     for (auto& c : colorTimbre) c.reset();
-    det = { 0.0, 0.0 }; slRip = { 0.0, 0.0 }; opRip = { 0.0, 0.0 }; opRip2 = { 0.0, 0.0 }; opRipS = { 0.0, 0.0 }; xLp = { 0.0, 0.0 };
+    det = { 0.0, 0.0 }; slRip = { 0.0, 0.0 }; opRip = { 0.0, 0.0 }; opRip2 = { 0.0, 0.0 }; opRipS = { 0.0, 0.0 }; xLp = { 0.0, 0.0 }; allPk = { 0.0, 0.0 }; allLp = { 0.0, 0.0 };
     for (auto& pe : peakEst) pe.reset();
     scBuf.setSize (2, kChunk);
     for (auto& v : dryRing) v.assign (kRing, 0.f);
@@ -216,10 +217,18 @@ void TitCompProcessor::processCore (juce::dsp::AudioBlock<float>& m, juce::dsp::
     const double aDA = std::exp (-1.0 / (dt.atkMs * 0.001 * osFs));
     const double aDR = std::exp (-1.0 / (dt.relMs * 0.001 * osFs));
     const Coefs cc = makeCoefs (s, osFs);
+    const auto os_ = s.mode == VCA ? vcaSide (s) : s.mode == DXX ? dxxSide() : optoSide();
+    struct { double al, ah, gl, gh, ab; } optA { std::exp (-2.0 * 3.14159265358979 * os_.lfHz / osFs), std::exp (-2.0 * 3.14159265358979 * os_.hfHz / osFs), std::pow (10.0, os_.lfDb / 20.0), std::pow (10.0, os_.hfDb / 20.0), std::tan (3.14159265358979 * os_.hfHz / osFs) / (1.0 + std::tan (3.14159265358979 * os_.hfHz / osFs)) };
+
     const double opRipA = std::exp (-1.0 / ((s.mode == VCA ? 8.0e-3 : s.mode == AP ? 1.5e-3 : (s.mode == FET || s.mode == FETB) ? 0.42e-3 : 0.3e-3) * osFs));
     const double opRipS_A = std::exp (-1.0 / (0.2 * osFs));
     const double vcaRipK = 0.0428 / (std::max (s.releaseMs, 1.0) * 0.001 + 0.144);   // VCA: el 3er armonico del SSL G baja con el release (100 Hz, 0 dBFS: -28/-31/-43 dB con 0.1/0.3/1.2 s) y sube con la reduccion
-    const double opRipK = s.mode == VCA ? 0.15 : s.mode == AP ? 0.02 : (s.mode == FET || s.mode == FETB) ? 0.033 : 0.031;
+    const double opRipK = s.mode == VCA ? 0.15 : s.mode == AP ? 0.02 : (s.mode == FET || s.mode == FETB) ? (fetHigh (s) ? fetColor (s).ripK : 0.033) : 0.031;
+    // FET / FET B: camino de distorsion por modulacion de ganancia (ver fetDistFor)
+    const bool allDist = s.mode == FET || s.mode == FETB;
+    const FetDist fd = fetDistFor (s);
+    const double allRelA = std::exp (-1.0 / (fd.relMs * 1.0e-3 * osFs));
+    const double allLpA  = std::exp (-1.0 / (fd.lpMs * 1.0e-3 * osFs));
     const double xLpA = std::exp (-1.0 / (1.0e-3 * osFs));
     const double xLpB = std::exp (-2.0 * 3.14159265358979 * 61.4 / osFs);
     const double slRipA = 1.0 - std::exp (-1.0 / (0.1e-3 * osFs));
@@ -237,7 +246,20 @@ void TitCompProcessor::processCore (juce::dsp::AudioBlock<float>& m, juce::dsp::
         {
             const double x = (double) sc.getSample (ch, i);
             blockPk = std::max (blockPk, std::abs (x));
-            const double p = s.mode == VARI ? peakEst[(size_t) ch].power (x) : x * x;
+            double xd = x;
+            if (s.mode == OPTO || s.mode == VCA || s.mode == DXX)
+            {   // detector no plano (graves mas sensibles, agudos algo menos): xd = x + (gl-1)*pasa-bajos + (gh-1)*pasa-altos
+                optLpL[(size_t) ch] = optA.al * optLpL[(size_t) ch] + (1.0 - optA.al) * x;
+                if (s.mode == OPTO)
+                    optLpH[(size_t) ch] = optA.ah * optLpH[(size_t) ch] + (1.0 - optA.ah) * x;
+                else
+                {   // VCA / DXX: filtro de un polo bilineal (la respuesta no depende de la frecuencia de muestreo interna)
+                    optLpH[(size_t) ch] = optA.ab * (x + optX1[(size_t) ch]) + (1.0 - 2.0 * optA.ab) * optLpH[(size_t) ch];
+                    optX1[(size_t) ch] = x;
+                }
+                xd = x + (optA.gl - 1.0) * optLpL[(size_t) ch] + (optA.gh - 1.0) * (x - optLpH[(size_t) ch]);
+            }
+            const double p = s.mode == VARI ? peakEst[(size_t) ch].power (x) : xd * xd;
             det[(size_t) ch] = (p > det[(size_t) ch]) ? aDA * det[(size_t) ch] + (1.0 - aDA) * p
                                                       : aDR * det[(size_t) ch] + (1.0 - aDR) * p;
             lev[ch] = 10.0 * std::log10 (det[(size_t) ch] + 1.0e-12) + dt.offsetDb;
@@ -255,11 +277,22 @@ void TitCompProcessor::processCore (juce::dsp::AudioBlock<float>& m, juce::dsp::
                 slRip[(size_t) ch] += slRipA * (gr - slRip[(size_t) ch]);
                 e += 0.04 * (slRip[(size_t) ch] - e);
             }
-            if (s.mode == OPTO || s.mode == VCA || s.mode == AP || s.mode == FET || s.mode == FETB)
+            if (allDist)
+            {
+                const double px = (double) sc.getSample (ch, i);
+                allPk[(size_t) ch] = std::max (std::abs (px) * (1.0 + fd.asym * (px > 0.0 ? 1.0 : -1.0)), allPk[(size_t) ch] * allRelA);
+                const double levp = 20.0 * std::log10 (allPk[(size_t) ch] + 1.0e-9) + 3.01 + dt.offsetDb;
+                const double grp = fd.levelBased ? levp : gainReductionDb (levp, s);
+                allLp[(size_t) ch] = allLpA * allLp[(size_t) ch] + (1.0 - allLpA) * grp;
+                const double fac = fd.g0 > 0.0 ? 1.0 - std::exp (-std::max (e, 0.0) / fd.g0) : 1.0;
+                const double gate = fd.lvT < -900.0 ? 1.0 : 1.0 / (1.0 + std::exp (-(levp - fd.lvT) / fd.lvW));
+                e += fd.gain * fac * gate * (grp - allLp[(size_t) ch]);
+            }
+            else if (s.mode == OPTO || s.mode == VCA || s.mode == AP || s.mode == FET || s.mode == FETB)
             {   // detector rapido que deja pasar parte de la reduccion instantanea (3er armonico al comprimir): OPTO 0.3 ms/6 % (-37 / -50 / -60 dB a 100 Hz / 1 kHz / 5 kHz), VCA 1 ms/15 % (-35 / -53 / -66 dB a nivel medio), AP 2 polos de 1.5 ms/2 % (-53 / -92 / -117 dB), FET/FET B 1 ms/3 % (-47 / -66 / -78 dB a 100 Hz / 1 kHz / 5 kHz)
                 const double px = (double) sc.getSample (ch, i);
                 // FET/FET B: detector rapido asimetrico (media onda): da los armonicos pares y los impares del original (100 Hz: -42/-47/-51/-54 dB para H2..H5 en FET B)
-                const double asym = (s.mode == FET || s.mode == FETB) ? std::max (0.0, 1.0 + 0.85 * (px > 0.0 ? 1.0 : -1.0)) : 1.0;
+                const double asym = (s.mode == FET || s.mode == FETB) ? std::max (0.0, 1.0 + (fetHigh (s) ? fetColor (s).asym : 0.85) * (px > 0.0 ? 1.0 : -1.0)) : 1.0;
                 opRip[(size_t) ch] = opRipA * opRip[(size_t) ch] + (1.0 - opRipA) * px * px * asym;
                 double rp = opRip[(size_t) ch];
                 if (s.mode == AP) { opRip2[(size_t) ch] = opRipA * opRip2[(size_t) ch] + (1.0 - opRipA) * rp; rp = opRip2[(size_t) ch]; }   // API: filtro de 2 polos (3er armonico cae ~40 dB de 100 Hz a 1 kHz)

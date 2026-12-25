@@ -17,6 +17,8 @@ struct Settings
     bool   autoRel = false;  // release automático (Clean y VCA TIT)
     // mandos propios de cada compresor original
     double fin = 36.0, fout = 19.0;   // FET: Input y Output (0..48)
+    bool   optLimit = false;          // OPTO (LA-2A): interruptor Compress / Limit (Limit = misma celula, curva de compresion mas fuerte)
+    bool   fetAll = false;            // FET / FET B: modo ALL (los cuatro botones de ratio pulsados)
     double gain = 26.0;               // opto: Gain 0..100
     double pr = 40.0;                 // opto: Peak Reduction 0..100
     double vin = 0.0, vthr = 10.0;    // variable-mu: Input Gain (atenuación 0..20) y Threshold 0..10
@@ -74,14 +76,14 @@ inline void constrain (Settings& s) noexcept
         case VCA:
             s.attackMs = snapLog (s.attackMs, vcaA, 6); s.releaseMs = snapLog (s.releaseMs, vcaR, 4);
             s.ratio = snapLog (s.ratio, vcaRat, 3);
-            s.knee = s.ratio < 3.0 ? 31.7 : (s.ratio < 7.0 ? 12.8 : 0.7);   // medido en el SSL G de Waves (7 curvas, error 0.25 dB): la rodilla depende del boton de ratio (2:1 muy ancha, 10:1 dura)
+            s.knee = s.ratio < 3.0 ? 31.7 : (s.ratio < 7.0 ? 10.6 + 1.8 * std::clamp (std::log (std::max (s.attackMs, 10.0) / 10.0) / std::log (3.0), 0.0, 1.0) : 1.57);   // medido en el SSL G de Waves (7 curvas, error 0.25 dB): la rodilla depende del boton de ratio (2:1 muy ancha, 10:1 dura)
             s.holdMs = 0.0; break;
         case FET:
         case FETB:
             s.attackMs = std::clamp (s.attackMs, 0.02, 0.8); s.releaseMs = std::clamp (s.releaseMs, 50.0, 1100.0);
-            s.ratio = snapLog (s.ratio, fetRat, 4); s.knee = 3.0; s.holdMs = 0.0; break;
+            s.ratio = snapLog (s.ratio, fetRat, 4); s.knee = (s.fetAll || s.ratio > 15.0) ? 1.0 : 3.0; s.holdMs = 0.0; break;   // medido (1176 Collection y Rev A): con el 20 y con ALL la rodilla es de ~1 dB; con 4/8/12 sigue en 3 dB
         case OPTO:
-            s.attackMs = 0.5; s.releaseMs = 1500.0; s.ratio = 4.34; s.knee = 7.28; s.holdMs = 0.0; break;   // curva medida (Peak Reduction 35/50/68/85, tonos de 1 kHz): ratio 4.3:1, rodilla 7.3 dB, error 0.2 dB
+            s.attackMs = 0.5; s.releaseMs = 1500.0; s.ratio = s.optLimit ? 8.29 : 4.34; s.knee = s.optLimit ? 8.76 : 7.28; s.holdMs = 0.0; break;   // curva medida (Peak Reduction 35/50/68/85, tonos de 1 kHz): ratio 4.3:1, rodilla 7.3 dB, error 0.2 dB
         case MU:
             s.attackMs = 1.0; s.releaseMs = 500.0; s.ratio = 2.0; s.knee = 20.0; s.holdMs = 0.0;
             s.muTrim = std::clamp (s.muTrim, -24.0, 24.0); s.muThr = std::clamp (s.muThr, 0.0, 10.0); s.muAtt = std::clamp (std::round (s.muAtt), 0.0, 4.0);
@@ -215,7 +217,7 @@ inline void derive (Settings& s) noexcept
             static const double ix[] = { 0.0, 12.0, 28.0, 36.0, 48.0 }, iy[] = { -60.0, -42.0, -30.0, -14.2, -2.0 };
             const double x = 48.0 - std::clamp (s.fin, 0.0, 48.0); int i = 1; while (x > ix[i]) ++i;   // Input: derecha = mas entrada = mas compresion
             s.thr = iy[i - 1] + (x - ix[i - 1]) / (ix[i] - ix[i - 1]) * (iy[i] - iy[i - 1]);
-            s.makeupDb = (s.fout - 29.0) * 0.834; break;   // Output: derecha = mas nivel
+            s.makeupDb = (s.fout - 29.0) * 0.834 + (s.fetAll ? (s.mode == FETB ? 0.8 : 1.2) : 0.0); break;   // Output: derecha = mas nivel; ALL sube la ganancia lineal ~1.2 dB (FET) / ~0.8 dB (FET B), medido
         }
         case OPTO:
         {   // opto: Peak Reduction (medido en 0/25/50/75/100; en 0 casi no comprime) y Gain independiente de la detección:
@@ -223,6 +225,17 @@ inline void derive (Settings& s) noexcept
             static const double px[] = { 0.0, 25.0, 50.0, 75.0, 100.0 }, py[] = { 0.0, -9.3, -22.1, -37.3, -45.3 };   // umbral (dBFS de pico de un seno) con el mando Peak Reduction en 0/25/50/75/100 (medido con rampa de niveles, Compress)
             const double x = std::clamp (s.pr, 0.0, 100.0); int i = 1; while (x > px[i]) ++i;
             s.thr = py[i - 1] + (x - px[i - 1]) / (px[i] - px[i - 1]) * (py[i] - py[i - 1]);
+            if (s.optLimit)
+            {   // Limit: curva propia por posicion del Peak Reduction (medida en 0/5/25/50/75/100, tonos de 1 kHz; con 75 y 100 casi limita en seco); ataque y release iguales a Compress.
+                // Por posicion: umbral, pendiente (1 - 1/ratio) y rodilla; entre puntos se interpola
+                static const double lx[] = { 0.0, 5.0, 25.0, 50.0, 75.0, 100.0 }, lt[] = { -0.52, -0.52, -9.97, -20.98, -35.80, -43.80 },
+                                    ls[] = { 0.904, 0.904, 0.787, 0.898, 0.990, 0.990 }, lw[] = { 8.62, 8.62, 8.60, 12.13, 17.34, 21.20 };
+                int j = 1; while (j < 5 && x > lx[j]) ++j;
+                const double f = (x - lx[j - 1]) / (lx[j] - lx[j - 1]);
+                s.thr = lt[j - 1] + f * (lt[j] - lt[j - 1]);
+                s.ratio = 1.0 / (1.0 - (ls[j - 1] + f * (ls[j] - ls[j - 1])));
+                s.knee = lw[j - 1] + f * (lw[j] - lw[j - 1]);
+            }
             const double g = std::clamp (s.gain, 0.0, 100.0);
             const double at10 = 0.467 * (10.0 - 25.6);
             s.makeupDb = g < 10.0 ? -120.0 + (g / 10.0) * (at10 + 120.0) : 0.467 * (g - 25.6);
@@ -248,7 +261,7 @@ inline void derive (Settings& s) noexcept
             s.makeupDb = s.muMk; break;   // medido (Thresh al minimo): Input Trim +/-24 no cambia el nivel de salida, solo la cantidad de compresion
         }
         case DXX:   // compresor VCA de referencia medido: Threshold en dBFS directo (knob .01..3 V: -58.3..-8.7 dBFS, 1 = -18.26); Output Gain -20..+20
-            s.makeupDb = std::clamp (s.outParam, -20.0, 20.0); break;
+            s.makeupDb = std::clamp (s.outParam, -20.0, 20.0) + 0.33; break;   // medido con el original: ganancia unidad +0.33 dB
         case AP:    // compresor de bus API medido: umbral efectivo = mando - 23.7 dB; Thrust filtra el detector (normal plano; med y loud realzan agudos y cortan graves), Type old 3.8 dB; Output -24..+24
             s.thr = s.apThr - 23.7 + (s.apOld ? (s.apThrust == 2 ? -2.32 : (s.apThrust == 1 ? 0.24 : 0.38)) : (s.apThrust == 2 ? 0.87 : (s.apThrust == 1 ? 0.24 : 1.13))) - (s.apOld ? apOldThrShift (s.apRatio) - apOldRatioThrCorr (s.apRatio) : -apRatioThrCorr (s.apRatio));   // el filtro del detector (Thrust) aporta su ganancia a 1 kHz (0 / 0.23 / 5.0 dB)
             s.makeupDb = std::clamp (s.outParam, -24.0, 24.0) + apRestGain (s.apThr, s.apRatio, s.apOld); break;
@@ -259,6 +272,23 @@ inline void derive (Settings& s) noexcept
 }
 
 
+// FET / FET B con el boton 20 y con ALL: color medido aparte (tonos de 1 kHz de -50 a -2 dBFS; ajuste de los armonicos 2 a 5 a unos 6 dB rms)
+// FET / FET B: camino de distorsion por modulacion de ganancia (detector de picos rapido menos su media lenta).
+// ALL: la reduccion de ganancia del pico menos su media; resto de ratios: el nivel del pico en dB, activado por la reduccion real (g0). Ajustado a las armonicas medidas de los dos 1176 (50 Hz - 5 kHz, -30..-6 dBFS)
+struct FetDist { double relMs, lpMs, asym, gain, g0; bool levelBased; double lvT, lvW; };   // lvT/lvW: puerta suave por nivel (dB): por debajo de lvT casi no hay distorsion (los 1176 estan limpios a -30 dBFS)
+inline FetDist fetDistFor (const Settings& s) noexcept
+{
+    if (s.fetAll) return s.mode == FETB ? FetDist { 11.876, 112.70, 0.05013, 0.9501, 0.0, false, -999.0, 1.0 } : FetDist { 8.162, 119.2, 0.04488, 1.0503, 0.0, false, -999.0, 1.0 };
+    return s.mode == FETB ? FetDist { 36.125, 5.6396, 0.07331, 0.7962, 1.7063, true, -21.769, 3.8417 } : FetDist { 46.139, 6.3358, 0.06991, 1.0997, 8.3416, true, -26.108, 2.9563 };
+}
+struct FetColor { double c1, c2, c3, ripK, asym; };
+inline bool fetHigh (const Settings& s) noexcept { return (s.mode == FET || s.mode == FETB) && (s.fetAll || s.ratio > 15.0); }
+inline FetColor fetColor (const Settings& s) noexcept
+{
+    if (s.mode == FETB) return s.fetAll ? FetColor { 0.01147, 0.00205, 0.00032, 0.0372, 1.0 } : FetColor { 0.00336, 0.00336, 0.00556, 0.0206, 0.933 };
+    return s.fetAll ? FetColor { 0.01187, 0.02243, 0.0262, 0.0628, 1.0 } : FetColor { 0.0105, 0.00751, 0.01953, 0.0177, 1.0 };
+}
+
 // ---- Color: saturación / timbre de cada compresor (medido con tonos de 100 Hz, 1 kHz y 5 kHz a -30..0 dBFS; apagado por defecto) ----
 // Antes de la reducción de ganancia (señal de entrada x, 0 dBFS = 1.0)
 inline double colorPre (const Settings& s, double x) noexcept
@@ -267,9 +297,11 @@ inline double colorPre (const Settings& s, double x) noexcept
     switch (s.mode)
     {
         case VARI: return x + 0.009 * s.colA * x * x - 0.113 * s.colA * s.colA * x * x * x;   // polinomio estático de la célula de ganancia (independiente de la frecuencia); medido con Input Gain 0 y ~10: a 0 dBFS con Input Gain 0 el 2º armónico da -47 dB y el 3º -30 dB
-        case FET:  return x + std::clamp (0.0027 + 0.000565 * (40.0 - s.fin), 0.0027, 0.02) * x * x;   // 2o armonico del FET segun el Input (medido: 0.0027 / 0.014 / 0.02 con Input ~40 / ~20 / ~3); antes 0.012 fijo
+        case FET:  if (s.fetAll) return x + fetColor (s).c1 * x * x;
+                   return x + std::clamp (0.0027 + 0.000565 * (40.0 - s.fin), 0.0027, 0.02) * x * x;   // 2o armonico del FET segun el Input (medido: 0.0027 / 0.014 / 0.02 con Input ~40 / ~20 / ~3); antes 0.012 fijo
         //                                                 // 2º armónico referido a la entrada (-43.5 dB a 0 dBFS comprimiendo, medido con el 1176 FET)
-        case FETB: return x + 0.0028 * x * x;                                                // 2o armonico de FET B medido (a 1 kHz -54 dB a 0 dBFS; cae mas despacio que x^2 por la parte de salida); los graves salen de la modulacion (PluginProcessor)
+        case FETB: if (fetHigh (s)) return x + fetColor (s).c1 * x * x;
+                   return x + 0.0028 * x * x;                                                // 2o armonico de FET B medido (a 1 kHz -54 dB a 0 dBFS; cae mas despacio que x^2 por la parte de salida); los graves salen de la modulacion (PluginProcessor)
         default:   return x;
     }
 }
@@ -279,8 +311,10 @@ inline double colorPost (const Settings& s, double y) noexcept
     if (! s.color) return y;
     switch (s.mode)
     {
-        case FET:  return y - 0.003 * y * y * y;      // 3er armónico referido a la salida (-66 dB con la salida a -11 dBFS)
-        case FETB: return y + 0.00546 * y * y - 0.004 * y * y * y;   // 2o armonico referido a la salida + 3er armonico estatico bajo; el resto sale del detector rapido (PluginProcessor)
+        case FET:  if (fetHigh (s)) { const FetColor f = fetColor (s); return y + f.c2 * y * y - f.c3 * y * y * y; }
+                   return y - 0.003 * y * y * y;      // 3er armónico referido a la salida (-66 dB con la salida a -11 dBFS)
+        case FETB: if (fetHigh (s)) { const FetColor f = fetColor (s); return y + f.c2 * y * y - f.c3 * y * y * y; }
+                   return y + 0.00546 * y * y - 0.004 * y * y * y;   // 2o armonico referido a la salida + 3er armonico estatico bajo; el resto sale del detector rapido (PluginProcessor)
         case DXX:  return y + 0.0043 * y * y - 0.026 * y * y * y;   // 3er armónico -71 dB (1 y 5 kHz); a 100 Hz el -47 dB sale de la modulación de ganancia del detector
         case SL:   return y - 0.0065 * y * y * y;                    // 3er armónico -62 dB con la salida a -3 dBFS (solo etapa analógica, igual en todas las frecuencias)
         case OPTO: { const double v = y + 0.0223 * y * y;   // etapa de valvula (medido en el LA-2A comprimiendo, 100 Hz / 1 kHz / 5 kHz a -30..0 dBFS): 2o armonico -46..-52 dB y 3o que sube ~2.6 dB por dB hasta -37..-43 dB; sin dependencia de la frecuencia
@@ -449,11 +483,18 @@ inline double gainReductionDb (double x, const Settings& s) noexcept
         return std::clamp (gr, 0.0, std::max (0.0, s.range));
     }
     double R = std::max (1.0, s.ratio);
-    if (s.mode == VCA) R = s.ratio < 3.0 ? 2.54 : (s.ratio < 7.0 ? 3.47 : 7.49);   // medido en el SSL G de Waves: pendiente efectiva de los botones 2/4/10
-    if (s.mode == FET) R = std::pow (R, 1.1);    // FET (LN) medido: la pendiente efectiva de los botones 4/8/12/20 sube a ~5/10/15/27:1   // medido en el VCA bus: ratio 2/4/10 se comporta como ~1.8/3.3/7
+    const double vcaU = (s.mode == VCA && s.ratio >= 3.0 && s.ratio < 7.0) ? std::clamp (std::log (std::max (s.attackMs, 10.0) / 10.0) / std::log (3.0), 0.0, 1.0) : 0.0;   // boton 4 con ataque lento: la pendiente del original baja (medido con ataque 30 ms: ~2.56:1)
+    if (s.mode == VCA) R = s.ratio < 3.0 ? 2.54 : (s.ratio < 7.0 ? 3.06 + vcaU * (2.56 - 3.06) : 6.91);   // medido en el SSL G de Waves: pendiente efectiva de los botones 2/4/10
+    if (s.mode == FETB)
+    {   // medido en el Rev A con rampa de 1 kHz: la pendiente efectiva de los botones 4/8/12/20 es ~5.7/10/15.4/31:1
+        static const double bx[] = { 4.0, 8.0, 12.0, 20.0 }, by[] = { 5.7, 10.05, 15.4, 31.0 };
+        R = logTable (std::clamp (s.ratio, 4.0, 20.0), bx, by, 4);
+    }
+    if (s.fetAll) R = (s.mode == FETB ? 16.4 : 24.8);   // medido: ALL ~23-25:1
+    else if (s.mode == FET) R = std::pow (R, 1.1);    // FET (LN) medido: la pendiente efectiva de los botones 4/8/12/20 sube a ~5/10/15/27:1   // medido en el VCA bus: ratio 2/4/10 se comporta como ~1.8/3.3/7
     double thr = s.thr;
     if (s.mode == VCA)
-        thr = (s.ratio < 3.0 ? -25.45 : (s.ratio < 7.0 ? -23.83 : -21.23)) + 1.489 * std::clamp (s.thr, -15.0, 15.0);   // medido: umbral efectivo = base del boton de ratio + 1.489 dB por unidad del mando (-15..+15)
+        thr = (s.ratio < 3.0 ? -25.45 : (s.ratio < 7.0 ? -24.0 + vcaU * (-26.6 + 24.0) : -21.4)) + 1.489 * std::clamp (s.thr, -15.0, 15.0);   // medido: umbral efectivo = base del boton de ratio + 1.489 dB por unidad del mando (-15..+15)
     if (s.mode == VCA)
     {   // medido en el SSL G: la reduccion estable crece al acortar el ataque (mando 0.3/1/3/10/30 ms: +1.5/+1.3/+0.9/0/-2.0 dB respecto a 10 ms)
         static const double ax[] = { 0.1, 0.3, 1.0, 3.0, 10.0, 30.0 }, ay[] = { 1.6, 1.53, 1.34, 0.89, 0.0, -2.03 };
@@ -462,7 +503,8 @@ inline double gainReductionDb (double x, const Settings& s) noexcept
     if (s.mode == FET || s.mode == FETB)
     {   // FET medido (LN y Rev A): al subir el boton de ratio (4/8/12/20) el umbral efectivo sube ~0/2.9/3.8/5.3 dB
         static const double rx[] = { 4.0, 8.0, 12.0, 20.0 }, ry[] = { 0.0, 2.9, 3.8, 5.3 };
-        thr += logTable (std::max (1.0, s.ratio), rx, ry, 4);
+        static const double bry[] = { -2.39, 0.47, 4.06, 5.70 };   // Rev A: umbral efectivo segun el boton de ratio (con las pendientes de arriba)
+        thr += s.fetAll ? (s.mode == FETB ? -4.33 : 1.14) : logTable (std::max (1.0, s.ratio), rx, s.mode == FETB ? bry : ry, 4);   // ALL: umbral mas bajo que el 20 (medido)
     }
     const double W = effectiveKnee (s), over = x - thr;
     double out;
@@ -473,6 +515,19 @@ inline double gainReductionDb (double x, const Settings& s) noexcept
     return std::clamp (x - out, 0.0, std::max (0.0, s.range));
 }
 
+// TUBE TIT: el detector del original no es plano en frecuencia (medido con tonos de 100 Hz a 18 kHz y con musica): comprime mas con graves (~+2 a +4 dB de reduccion a 100 Hz) y algo menos en agudos
+struct OptoSide { double lfDb, lfHz, hfDb, hfHz; };
+inline OptoSide optoSide() noexcept { return { 6.691, 203.4, -3.443, 16315.0 }; }
+// VCA TIT: el detector del SSL G de Waves comprime ~1.3 / 2.0 / 2.3 dB mas a 5 / 10 / 15 kHz que a 1 kHz (medido con tonos de 100 Hz a 18 kHz); aprox. un realce de agudos de +2.6 dB desde ~5.4 kHz
+// la cantidad de realce depende del boton de ratio y del ataque (medido con ratio 4 / ataque 10 y 30 ms y con ratio 10 / ataque 10 ms: +2.0 / +2.8 / +1.1 dB)
+inline OptoSide vcaSide (const Settings& s) noexcept
+{
+    const double u = std::clamp (std::log (std::max (s.attackMs, 10.0) / 10.0) / std::log (3.0), 0.0, 1.0);
+    return { 0.0, 200.0, s.ratio < 7.0 ? 1.96 + 0.8 * u : 1.10, 4873.0 };   // filtro bilineal (ver PluginProcessor)
+}
+// DXX TIT: el detector del compresor de referencia comprime menos los agudos (medido: -0.3 / -0.8 / -1.4 / -1.7 dB de nivel de deteccion a 5 / 10 / 15 / 18 kHz respecto a 1 kHz)
+inline OptoSide dxxSide() noexcept { return { 0.0, 200.0, -1.897, 10237.0 }; }   // filtro bilineal
+
 // Detector de potencia: tiempos de subida y bajada (ms) y corrección para que un seno a fondo de escala lea 0 dB
 struct DetectorTimes { double atkMs, relMs, offsetDb; };
 inline DetectorTimes detectorFor (int mode) noexcept
@@ -482,7 +537,7 @@ inline DetectorTimes detectorFor (int mode) noexcept
         case VCA:  return { 1.0, 1.0,  3.01 };
         case FET:  return { 0.02, 3.0,  0.0 };
         case FETB: return { 0.02, 3.0,  0.0 };
-        case OPTO: return { 0.8, 2.0, 3.01 };   // ajustado a la prueba B (ataque ~70 % en 5 ms) sin romper la curva estatica
+        case OPTO: return { 0.894, 0.512, 3.01 };   // ajustado con musica (batería), tonos de 100 Hz a 18 kHz, rafagas y escalones del LA-2A Tube
         case VARI: return { 1.0, 20.0, 0.39 };   // medido: la reducción no depende de la frecuencia (31 Hz..12 kHz); detector de pico con subida de 1 ms y bajada de 20 ms
         case MU:   return { 1.0, 1.0,  3.01 };
         case DXX:  return { 35.0, 35.0, 3.01 };   // compresor VCA RMS de referencia: detector RMS verdadero (~35 ms en potencia); el ataque dependiente del salto y el release de ~125 dB/s salen de aqui
@@ -607,13 +662,12 @@ inline Coefs makeCoefs (const Settings& s, double fs) noexcept
         c.tauSlowBase = 2.8; c.k0 = 1.0; c.k1 = 0.0;
     }
     else if (s.mode == OPTO)
-    {   // célula óptica: la liberación es rápida al principio y luego lenta, y depende de cuánto tiempo lleva comprimiendo
-        // medido en el LA-2A (Peak Reduction 50, Compress, rafagas de 0.2 / 2 / 10 s): ataque 74 % en 2 ms y el resto en ~70 ms;
-        // liberacion de dos exponenciales: 73 % con 78 ms y 27 % con ~1.03 s (cola lenta; no depende de cuanto tiempo comprimio)
-        c.dual = true; c.wFast = 0.735;
-        c.aAs = std::exp (-1.0 / (0.04 * fs));
-        c.aRf = std::exp (-1.0 / (0.078 * fs));
-        c.tauSlowBase = std::max (1.0, s.releaseMs) * 0.001 * (1.03 / 1.5); c.k0 = 1.0; c.k1 = 0.0;
+    {   // célula óptica del LA-2A Tube, ajustada con la reduccion medida sobre musica (bateria, Compress y Limit), rafagas y escalones de tonos (Peak Reduction 0/25/50/75/100):
+        // dos ramas: una con ataque rapido y release de ~0.8 s, otra con ataque ~25 ms y release inmediato; con musica la reduccion casi no se mueve entre golpes (0.6 dB como el original)
+        c.dual = true; c.wFast = 0.408;
+        c.aAs = std::exp (-1.0 / (0.0247 * fs));
+        c.aRf = std::exp (-1.0 / (0.805 * fs));
+        c.tauSlowBase = 0.001; c.k0 = 1.0; c.k1 = 0.0;
     }
     else if (s.mode == FETB)
     {   // FET (Rev A) medido: el mando lento da una exponencial de ~1.05 s (meseta inicial ~50 ms), el medio ~0.9 s,
@@ -631,6 +685,34 @@ inline Coefs makeCoefs (const Settings& s, double fs) noexcept
         c.dual = true; c.wFast = 0.67 * (1.0 - u);   // ajustado a las rafagas medidas con el mando rapido: ~67 % con 0.05 s y cola de ~0.7 s
         c.aRf = std::exp (-1.0 / ((0.05 + 0.05 * u) * fs));
         c.tauSlowBase = 0.7 + 0.55 * u; c.k0 = 1.0; c.k1 = 0.0;
+    }
+    if (fet)
+    {   // FET y FET B medidos con rafagas de 1 kHz (-24 y -6 dBFS) con Attack y Release a tope en los dos extremos, para cada boton de ratio (4/8/12/20) y para ALL:
+        //   ataque ms (hasta el 63 %, mando 7 / mando 1), peso de la parte rapida del release, constante rapida s, constante lenta s (release rapido / lento)
+        //   con 20 y ALL el ataque y el release son mas rapidos que con 4/8/12; con ALL el release es muy corto
+        struct T { double atk, wf, tf, ts; };
+        static const T tb[2][5][2] =
+{ { { { 0.320, 0.79, 0.0695, 1.134 }, { 1.788, 0.11, 0.0416, 2.090 } },
+        { { 0.273, 0.83, 0.0697, 1.114 }, { 1.743, 0.11, 0.0436, 2.055 } },
+        { { 0.249, 0.86, 0.0676, 1.380 }, { 0.815, 0.13, 0.0500, 1.842 } },
+        { { 0.209, 0.83, 0.0425, 0.820 }, { 0.524, 0.25, 0.0103, 1.951 } },
+        { { 0.203, 1.00, 0.0220, 0.697 }, { 3.983, 0.00, 0.2779, 0.077 } } },
+      { { { 0.362, 0.77, 0.1269, 0.527 }, { 1.639, 0.00, 0.1688, 1.751 } },
+        { { 0.363, 0.79, 0.1074, 0.585 }, { 1.291, 0.02, 0.0721, 1.552 } },
+        { { 0.288, 0.87, 0.1106, 0.585 }, { 0.845, 0.00, 0.1367, 1.292 } },
+        { { 0.260, 0.86, 0.0887, 0.560 }, { 0.850, 0.05, 0.0892, 1.154 } },
+        { { 0.030, 1.00, 0.0462, 0.787 }, { 1.108, 0.00, 0.1870, 0.679 } } } };
+        const int pi = s.mode == FETB ? 1 : 0;
+        const int ci = s.fetAll ? 4 : (s.ratio < 6.0 ? 0 : (s.ratio < 10.0 ? 1 : (s.ratio < 15.0 ? 2 : 3)));
+        const T& f = tb[pi][ci][0]; const T& l = tb[pi][ci][1];
+        const double ua = std::clamp ((s.attackMs - 0.02) / 0.78, 0.0, 1.0);
+        const double ur = std::log (std::clamp (s.releaseMs, 50.0, 1100.0) / 50.0) / std::log (1100.0 / 50.0);
+        auto lg = [] (double a, double b, double u) { return std::exp ((1.0 - u) * std::log (a) + u * std::log (b)); };
+        const double atk = lg (f.atk, l.atk, ua);
+        c.aA = std::exp (-1.0 / (atk * 0.001 * fs)); c.aAs = c.aA;
+        c.dual = true; c.wFast = f.wf + (l.wf - f.wf) * ur;
+        c.aRf = std::exp (-1.0 / (lg (f.tf, l.tf, ur) * fs));
+        c.tauSlowBase = lg (f.ts, l.ts, ur); c.k0 = 1.0; c.k1 = 0.0;
     }
     else if (s.mode == VARI)
     {   // variable-mu medido (G y B): Time Constant 1..4 = exponencial unica de 0.10/0.30/0.87/1.70 s sin memoria;

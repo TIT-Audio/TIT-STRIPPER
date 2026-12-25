@@ -85,8 +85,9 @@ private:
     titq::Biquad apHs, apHp, apEx1, apEx2;   // filtro del detector de AP TIT (Thrust): shelf de agudos + paso alto
     titq::Biquad muHp, muHp1;   // filtro de sidechain de TIT MU: 2o orden + 1er orden (medido en un compresor variable-mu de referencia)
     std::array<double, 2> det { 0.0, 0.0 };
+    std::array<double, 2> optLpL { 0.0, 0.0 }, optLpH { 0.0, 0.0 }, optX1 { 0.0, 0.0 };   // TUBE TIT: filtros del detector (graves y agudos)
     std::array<double, 2> slRip { 0.0, 0.0 };   // SL TIT: parte rapida de la reduccion (el 3er armonico comprimiendo del original)
-    std::array<double, 2> opRip { 0.0, 0.0 }, opRip2 { 0.0, 0.0 }, opRipS { 0.0, 0.0 }, xLp { 0.0, 0.0 };   // TUBE TIT: detector rapido (3er armonico comprimiendo)
+    std::array<double, 2> opRip { 0.0, 0.0 }, opRip2 { 0.0, 0.0 }, opRipS { 0.0, 0.0 }, xLp { 0.0, 0.0 }, allPk { 0.0, 0.0 }, allLp { 0.0, 0.0 };   // TUBE TIT: detector rapido (3er armonico comprimiendo)
     std::array<titc::PeakEst, 2> peakEst;
 
     juce::AudioBuffer<float> scBuf;

@@ -81,6 +81,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "autogain", 1 }, "Autogain", autogainDefault()));
     layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "autothr", 1 }, "Auto Threshold", false));
     layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "slfast", 1 }, "SL Fast Attack", false));
+    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "fetall", 1 }, "FET ALL buttons", false));
+    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "optlimit", 1 }, "OPTO Limit", false));
     layout.add (makeFloat ("slthr",   "SL Threshold", -20.f, 10.f, -10.f, 0.f, "", 1, 0.1f));
     layout.add (makeFloat ("slratio", "SL Ratio",      1.5f, 100.f,  4.f, 4.f, "", 1, 0.1f));
     layout.add (makeFloat ("apthr",   "AP Threshold", -20.f, 10.f, -15.f, 0.f, "", 1, 0.1f));
