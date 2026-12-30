@@ -269,9 +269,11 @@ inline void derive (Settings& s) noexcept
         case FETB:
         {   // FET: Input 0..48 (atenuación; más bajo = más compresión) y Output 0..48 (más bajo = más fuerte, ~0.83 dB por unidad)
             static const double ix[] = { 0.0, 12.0, 28.0, 36.0, 48.0 }, iy[] = { -60.0, -42.0, -30.0, -14.2, -2.0 };
-            const double x = 48.0 - std::clamp (s.fin, 0.0, 48.0); int i = 1; while (x > ix[i]) ++i;   // Input: derecha = mas entrada = mas compresion
-            s.thr = iy[i - 1] + (x - ix[i - 1]) / (ix[i] - ix[i - 1]) * (iy[i] - iy[i - 1]);
-            s.makeupDb = (s.fout - 29.0) * 0.834 + (s.fetAll ? (s.mode == FETB ? 0.8 : 1.2) : 0.0); break;   // Output: derecha = mas nivel; ALL sube la ganancia lineal ~1.2 dB (FET) / ~0.8 dB (FET B), medido
+            auto thrOf = [&] (double fin) { const double xx = 48.0 - std::clamp (fin, 0.0, 48.0); int k = 1; while (xx > ix[k]) ++k; return iy[k - 1] + (xx - ix[k - 1]) / (ix[k] - ix[k - 1]) * (iy[k] - iy[k - 1]); };
+            s.thr = thrOf (s.fin);   // Input: derecha = mas entrada = mas compresion
+            // como en el 1176 real, el Input tambien sube la ganancia de entrada: al darle mas Input comprime mas pero la salida SUBE (antes bajaba). Referencia: Input 13.3 (Rev A, kicks); en la voz con ALL ajusta con Output ~38 en vez de 54
+            const double inGain = thrOf (s.mode == FETB ? 13.3 : 13.0) - s.thr;
+            s.makeupDb = (s.fout - 29.0) * 0.834 + (s.fetAll ? (s.mode == FETB ? 0.8 : 1.2) : 0.0) + inGain; break;   // Output: derecha = mas nivel (~0.83 dB por unidad); ALL sube la ganancia ~1.2 dB (FET) / ~0.8 dB (FET B), medido
         }
         case OPTO:
         {   // opto: Peak Reduction (medido en 0/25/50/75/100; en 0 casi no comprime) y Gain independiente de la detección:
@@ -344,12 +346,17 @@ inline void derive (Settings& s) noexcept
 struct FetDist { double relMs, lpMs, asym, gain, g0; bool levelBased; double lvT, lvW; };   // lvT/lvW: puerta suave por nivel (dB): por debajo de lvT casi no hay distorsion (los originales estan limpios a -30 dBFS)
 inline FetDist fetDistFor (const Settings& s) noexcept
 {
-    if (s.fetAll) return s.mode == FETB ? FetDist { 11.876, 112.70, 0.05013, 0.9501, 0.0, false, -28.7, 2.3 } : FetDist { 8.162, 119.2, 0.04488, 1.0766, 0.0, false, -23.4, 4.0 };   // puerta por nivel tambien en ALL: los originales distorsionan menos con poca entrada (FET: -11 dB a -30 dBFS, -3.5 a -24; FET B: -3.5 a -30)
+    if (s.fetAll) return s.mode == FETB ? FetDist { 11.876, 30.0, 0.05013, 0.9501, 0.0, false, -28.7, 2.3 } : FetDist { 8.162, 30.0, 0.04488, 1.0766, 0.0, false, -23.4, 4.0 };   // puerta por nivel tambien en ALL: los originales distorsionan menos con poca entrada (FET: -11 dB a -30 dBFS, -3.5 a -24; FET B: -3.5 a -30)
+    // subgraves: el filtro lento del detector (lpMs) se alarga en FET 20 (80 ms) y se acorta en ALL (30 ms): la distorsion del subgrave en los kicks queda mucho mas cerca del 1176 (los tonos no cambian)
     if (s.mode == FET && s.ratio > 15.0)   // FET con el 20: ajustado a la rejilla de armonicos 2 a 5 del original (50 Hz - 5 kHz, -30..-3 dBFS) con las capturas de Input 21 / Output 46.57 (error 1.9 dB rms, antes 3.5)
-        return FetDist { 51.822, 13.837, 57.952, 1.1488, 0.844, true, 14.919, 1.2565 };   // puerta por nivel mas dura y g0 bajo: a -30 dBFS tras un tono fuerte quedaba reduccion de ganancia residual del balistico y se modulaba (100 Hz: H2 -42 dBc frente a -65 del original); ajustado con la secuencia completa de tonos (los 4 rangos bajos de -30 a -24)
+        return FetDist { 51.822, 55.0, 57.952, 1.1488, 0.844, true, 14.919, 1.2565 };   // puerta por nivel mas dura y g0 bajo: a -30 dBFS tras un tono fuerte quedaba reduccion de ganancia residual del balistico y se modulaba (100 Hz: H2 -42 dBc frente a -65 del original); ajustado con la secuencia completa de tonos (los 4 rangos bajos de -30 a -24)
     if (s.mode == FETB && s.ratio > 15.0)   // FET B con el 20: igual, con Input 22 / Output 48 (error 1.3 dB rms, antes 3.6); el Output llega a 48, unos 6 dB menos que el original
-        return FetDist { 27.411, 10.067, 0.071784, 0.85052, 4.5539, true, -21.806, 6.0785 };
-    return s.mode == FETB ? FetDist { 36.125, 5.6396, 0.07331, 0.7962, 1.7063, true, -21.769, 3.8417 } : FetDist { 46.139, 6.3358, 0.06991, 1.0997, 8.3416, true, -26.108, 2.9563 };
+        return FetDist { 27.411, 60.0, 0.071784, 0.85052, 4.5539, true, -21.806, 6.0785 };
+    if (s.mode == FETB)   // FET B con 4/8/12: en los kicks sobraban +3.5/+2.8/+1.7 dB entre 640 y 2560 Hz frente al original; menos distorsion por modulacion (0.50 en 4, 0.60 en 12), a costa de ~2.5-3 dB menos de armonicos 2 a 5 en tonos
+        return FetDist { 36.125, 15.0, 0.07331, 0.50 + (std::clamp (s.ratio, 4.0, 12.0) - 4.0) * 0.0125, 1.7063, true, -21.769, 3.8417 };
+    if (s.mode == FET)   // FET 4/8/12 (ajustado de nuevo contra el 1176 FET): menos distorsion en el 4 (en kicks sobraban ~2.5 dB entre 640 y 2560 Hz)
+        return FetDist { 46.139, 15.0, 0.06991, 0.85 + (std::clamp (s.ratio, 4.0, 12.0) - 4.0) * 0.03125, 8.3416, true, -26.108, 2.9563 };
+    return s.mode == FETB ? FetDist { 36.125, 15.0, 0.07331, 0.7962, 1.7063, true, -21.769, 3.8417 } : FetDist { 46.139, 15.0, 0.06991, 1.0997, 8.3416, true, -26.108, 2.9563 };
 }
 struct FetColor { double c1, c2, c3, ripK, asym; };
 inline bool fetHigh (const Settings& s) noexcept { return (s.mode == FET || s.mode == FETB) && (s.fetAll || s.ratio > 15.0); }
