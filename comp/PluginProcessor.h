@@ -36,6 +36,9 @@ public:
     void setStateInformation (const void*, int) override;
 
     titq::BandSettings readBandSettings (int band, int page = 0) const;
+    struct BandPtrs { std::atomic<float> *used = nullptr, *on = nullptr, *type = nullptr, *freq = nullptr, *gain = nullptr, *q = nullptr, *slope = nullptr; };
+    std::atomic<float>* lsnPtr[4] { nullptr, nullptr, nullptr, nullptr };
+    std::array<std::array<BandPtrs, titc::kNumBands>, titc::kNumPages> bandPtrs {};   // punteros a los parametros de cada banda (se buscan una vez: buscarlos por nombre en cada bloque de 32 muestras hacia lenta la exportacion)
     titc::Settings readSettings() const;          // ajustes efectivos (ya acotados a lo que permite cada modo); los usa tambien el grafico de rodilla
 
     juce::AudioProcessorValueTreeState apvts;
@@ -87,7 +90,7 @@ private:
     std::array<double, 2> det { 0.0, 0.0 };
     std::array<double, 2> optLpL { 0.0, 0.0 }, optLpH { 0.0, 0.0 }, optX1 { 0.0, 0.0 };   // TUBE TIT: filtros del detector (graves y agudos)
     std::array<double, 2> slRip { 0.0, 0.0 };   // SL TIT: parte rapida de la reduccion (el 3er armonico comprimiendo del original)
-    std::array<double, 2> opRip { 0.0, 0.0 }, opRip2 { 0.0, 0.0 }, opRipS { 0.0, 0.0 }, xLp { 0.0, 0.0 }, allPk { 0.0, 0.0 }, allLp { 0.0, 0.0 };   // TUBE TIT: detector rapido (3er armonico comprimiendo)
+    std::array<double, 2> opRip { 0.0, 0.0 }, opRip2 { 0.0, 0.0 }, opRipS { 0.0, 0.0 }, xLp { 0.0, 0.0 }, allPk { 0.0, 0.0 }, allLp { 0.0, 0.0 }, onPk { 0.0, 0.0 }, onF { -90.0, -90.0 }, onS { -90.0, -90.0 };   // TUBE TIT: detector rapido (3er armonico comprimiendo)
     std::array<titc::PeakEst, 2> peakEst;
 
     juce::AudioBuffer<float> scBuf;

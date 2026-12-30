@@ -11,6 +11,16 @@ TitCompProcessor::TitCompProcessor()
                           .withInput  ("Sidechain", juce::AudioChannelSet::stereo(), false)),
       apvts (*this, nullptr, "TITCOMP", createLayout())
 {
+    for (int pg = 0; pg < titc::kNumPages; ++pg)
+        for (int b = 0; b < titc::kNumBands; ++b)
+        {
+            auto& p = bandPtrs[(size_t) pg][(size_t) b];
+            p.used = apvts.getRawParameterValue (pidp (pg, b, "used")); p.on = apvts.getRawParameterValue (pidp (pg, b, "on"));
+            p.type = apvts.getRawParameterValue (pidp (pg, b, "type")); p.freq = apvts.getRawParameterValue (pidp (pg, b, "freq"));
+            p.gain = apvts.getRawParameterValue (pidp (pg, b, "gain")); p.q = apvts.getRawParameterValue (pidp (pg, b, "q"));
+            p.slope = apvts.getRawParameterValue (pidp (pg, b, "slope"));
+        }
+    lsnPtr[0] = apvts.getRawParameterValue ("lsn_l"); lsnPtr[1] = apvts.getRawParameterValue ("lsn_r"); lsnPtr[2] = apvts.getRawParameterValue ("lsn_m"); lsnPtr[3] = apvts.getRawParameterValue ("lsn_s");
     const auto def = defaultPresetFile();   // preset por defecto del usuario (si lo guardo)
     if (def.existsAsFile())
         if (auto xml = juce::XmlDocument::parse (def))
@@ -25,13 +35,14 @@ static float P (const juce::AudioProcessorValueTreeState& a, const char* id)
 
 titq::BandSettings TitCompProcessor::readBandSettings (int b, int page) const
 {
+    const auto& p = bandPtrs[(size_t) juce::jlimit (0, titc::kNumPages - 1, page)][(size_t) juce::jlimit (0, titc::kNumBands - 1, b)];
     titq::BandSettings s;
-    s.on = apvts.getRawParameterValue (pidp (page, b, "used"))->load() > 0.5f && apvts.getRawParameterValue (pidp (page, b, "on"))->load() > 0.5f;
-    s.type = juce::jlimit (0, (int) typeNames().size() - 1, (int) std::lround (apvts.getRawParameterValue (pidp (page, b, "type"))->load()));
-    s.freq = apvts.getRawParameterValue (pidp (page, b, "freq"))->load();
-    s.gain = apvts.getRawParameterValue (pidp (page, b, "gain"))->load();
-    s.q    = apvts.getRawParameterValue (pidp (page, b, "q"))->load();
-    s.slope = apvts.getRawParameterValue (pidp (page, b, "slope"))->load();
+    s.on = p.used->load() > 0.5f && p.on->load() > 0.5f;
+    s.type = juce::jlimit (0, (int) typeNames().size() - 1, (int) std::lround (p.type->load()));
+    s.freq = p.freq->load();
+    s.gain = p.gain->load();
+    s.q    = p.q->load();
+    s.slope = p.slope->load();
     return s;
 }
 
@@ -84,7 +95,7 @@ void TitCompProcessor::prepareToPlay (double sampleRate, int)
     for (auto& b : bal) b.reset();
     optLpL = { 0.0, 0.0 }; optLpH = { 0.0, 0.0 }; optX1 = { 0.0, 0.0 };
     for (auto& c : colorTimbre) c.reset();
-    det = { 0.0, 0.0 }; slRip = { 0.0, 0.0 }; opRip = { 0.0, 0.0 }; opRip2 = { 0.0, 0.0 }; opRipS = { 0.0, 0.0 }; xLp = { 0.0, 0.0 }; allPk = { 0.0, 0.0 }; allLp = { 0.0, 0.0 };
+    det = { 0.0, 0.0 }; slRip = { 0.0, 0.0 }; opRip = { 0.0, 0.0 }; opRip2 = { 0.0, 0.0 }; opRipS = { 0.0, 0.0 }; xLp = { 0.0, 0.0 }; allPk = { 0.0, 0.0 }; allLp = { 0.0, 0.0 }; onPk = { 0.0, 0.0 }; onF = { -90.0, -90.0 }; onS = { -90.0, -90.0 };
     for (auto& pe : peakEst) pe.reset();
     scBuf.setSize (2, kChunk);
     for (auto& v : dryRing) v.assign (kRing, 0.f);
@@ -160,7 +171,7 @@ void TitCompProcessor::processCore (juce::dsp::AudioBlock<float>& m, juce::dsp::
     {
         auto pageActive = [this] (int pg) { for (auto& rt : bands[(size_t) pg]) if (rt.active) return true; return false; };
         const bool aSt = pageActive (0), aL = pageActive (1), aR = pageActive (2), aM = pageActive (3), aS = pageActive (4);
-        int lsn = P (apvts, "lsn_l") > 0.5f ? 1 : P (apvts, "lsn_r") > 0.5f ? 2 : P (apvts, "lsn_m") > 0.5f ? 3 : P (apvts, "lsn_s") > 0.5f ? 4 : 0;
+        int lsn = lsnPtr[0]->load() > 0.5f ? 1 : lsnPtr[1]->load() > 0.5f ? 2 : lsnPtr[2]->load() > 0.5f ? 3 : lsnPtr[3]->load() > 0.5f ? 4 : 0;
         if (lsn == 2 && numCh < 2) lsn = 0;
         if ((lsn == 3 || lsn == 4) && numCh < 2 && lsn == 4) lsn = 0;
         if (n > (int) lsnBuf.size()) lsn = 0;
@@ -230,6 +241,7 @@ void TitCompProcessor::processCore (juce::dsp::AudioBlock<float>& m, juce::dsp::
     const double allRelA = std::exp (-1.0 / (fd.relMs * 1.0e-3 * osFs));
     const double allLpA  = std::exp (-1.0 / (fd.lpMs * 1.0e-3 * osFs));
     const double xLpA = std::exp (-1.0 / (1.0e-3 * osFs));
+    const double onA1 = std::exp (-1.0 / (10.0e-3 * osFs)), onA2 = std::exp (-1.0 / (0.2e-3 * osFs)), onAF = std::exp (-1.0 / (0.05e-3 * osFs));   // reduccion rapida de arranque (FET / FET B, sin ALL)
     const double xLpB = std::exp (-2.0 * 3.14159265358979 * 61.4 / osFs);
     const double slRipA = 1.0 - std::exp (-1.0 / (0.1e-3 * osFs));
 
@@ -286,7 +298,18 @@ void TitCompProcessor::processCore (juce::dsp::AudioBlock<float>& m, juce::dsp::
                 allLp[(size_t) ch] = allLpA * allLp[(size_t) ch] + (1.0 - allLpA) * grp;
                 const double fac = fd.g0 > 0.0 ? 1.0 - std::exp (-std::max (e, 0.0) / fd.g0) : 1.0;
                 const double gate = fd.lvT < -900.0 ? 1.0 : 1.0 / (1.0 + std::exp (-(levp - fd.lvT) / fd.lvW));
-                e += fd.gain * fac * gate * (grp - allLp[(size_t) ch]);
+                double dv = grp - allLp[(size_t) ch];
+                { const double cl = s.mode == FETB ? 3.0 : 2.0; dv = std::clamp (dv, -cl, cl); }   // solo el rizado del pico (FET <2 dB, FET B <3 dB; con tonos no cambia los armonicos); con una subida de nivel (ataque de un bombo, voz) la diferencia con la media de ~120 ms sumaba hasta 8-20 dB de reduccion durante 100-200 ms y el sonido se hundia o se comia el transitorio
+                e += fd.gain * fac * gate * dv;
+                if (! s.fetAll)
+                {   // arranque del golpe (bombo): el original aplasta el click inicial 4-6 dB en el primer milisegundo; la diferencia entre el pico (50 us) y su media de 0.2 ms, por encima de 3 dB (los tonos estables no pasan: sin cambio en los armonicos), suma reduccion durante ~1 ms. Medido con bombos en el 1176 FET y Rev A: error de forma del transitorio 1.5-2.8 dB -> 0.8-1.5 dB
+                    onPk[(size_t) ch] = std::max (std::abs (px), onPk[(size_t) ch] * onA1);
+                    const double lq = 20.0 * std::log10 (onPk[(size_t) ch] + 1.0e-9);
+                    onF[(size_t) ch] = onAF * onF[(size_t) ch] + (1.0 - onAF) * lq;
+                    onS[(size_t) ch] = onA2 * onS[(size_t) ch] + (1.0 - onA2) * lq;
+                    const double d2 = std::clamp (onF[(size_t) ch] - onS[(size_t) ch] - 3.0, 0.0, 12.0);
+                    e += 1.2 * d2 / (1.0 + std::exp (-(lq + 30.0) / 3.0));
+                }
             }
             else if (s.mode == OPTO || s.mode == VCA || s.mode == AP || s.mode == FET || s.mode == FETB)
             {   // detector rapido que deja pasar parte de la reduccion instantanea (3er armonico al comprimir): OPTO 0.3 ms/6 % (-37 / -50 / -60 dB a 100 Hz / 1 kHz / 5 kHz), VCA 1 ms/15 % (-35 / -53 / -66 dB a nivel medio), AP 2 polos de 1.5 ms/2 % (-53 / -92 / -117 dB), FET/FET B 1 ms/3 % (-47 / -66 / -78 dB a 100 Hz / 1 kHz / 5 kHz)
