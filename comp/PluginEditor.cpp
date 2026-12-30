@@ -104,6 +104,7 @@ TitCompEditor::TitLaf::TitLaf()
 TitCompEditor::TitCompEditor (TitCompProcessor& p) : AudioProcessorEditor (&p), proc (p)
 {
     setLookAndFeel (&laf);
+    setWantsKeyboardFocus (true);
     background = juce::ImageCache::getFromMemory (BinaryData::background_jpg, BinaryData::background_jpgSize);
 
     osBox.addItemList (juce::StringArray { "OS: Off", "OS: 2x", "OS: 4x", "OS: 8x" }, 1);
@@ -115,11 +116,13 @@ TitCompEditor::TitCompEditor (TitCompProcessor& p) : AudioProcessorEditor (&p), 
     msBox.onChange = [this] { setPage (msBox.getSelectedId() - 1); };
     addAndMakeVisible (msBox);
     eqMixKnob.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+    eqMixKnob.setMouseDragSensitivity (600);
     eqMixKnob.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     eqMixKnob.setPopupDisplayEnabled (true, true, this);
     eqMixKnob.setTooltip (tr ("Mix general: 0% = senal sin pasar por TIT COMP, 100% = solo la senal procesada", "Overall mix: 0% = signal bypassing TIT COMP, 100% = processed signal only"));
     addAndMakeVisible (eqMixKnob);
     eqInKnob.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+    eqInKnob.setMouseDragSensitivity (600);
     eqInKnob.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     eqInKnob.setPopupDisplayEnabled (true, true, this);
     eqInKnob.setDoubleClickReturnValue (true, 0.0);
@@ -196,6 +199,7 @@ TitCompEditor::TitCompEditor (TitCompProcessor& p) : AudioProcessorEditor (&p), 
     {
         auto& k = knobs[(size_t) i];
         k.s.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+        k.s.setMouseDragSensitivity (600);   // arrastre mas fino y gradual (por defecto 250 px para el recorrido completo): la ruleta se mueve sin saltos
         k.s.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 84, 16);
         addAndMakeVisible (k.s);
         k.l.setText (kKnobNames[i], juce::dontSendNotification);
@@ -275,7 +279,7 @@ void TitCompEditor::setPage (int p)
         eqLsnAtt = std::make_unique<ButtonAtt> (proc.apvts, lid[page], eqLsnBtn);
     }
     else eqLsnBtn.setToggleState (false, juce::dontSendNotification);
-    eqLsnBtn.setEnabled (page > 0); eqLsnBtn.setAlpha (page > 0 ? 1.0f : 0.3f);
+    eqLsnBtn.setEnabled (page > 0); eqLsnBtn.setVisible (page > 0);   // sin uso desaparece (no se atenua)
     int b = 0;
     for (int i = 0; i < titc::kNumBands; ++i) if (isBandUsed (i)) { b = i; break; }
     selectBand (b);
@@ -286,18 +290,19 @@ void TitCompEditor::updateEnabledStates()
     const bool used = isBandUsed (selected);
     const int type = (int) std::lround (proc.apvts.getRawParameterValue (pid (selected, "type"))->load());
     const bool isCut = (type == titq::LowCut || type == titq::HighCut);
-    auto en = [] (juce::Component& c, bool e) { c.setEnabled (e); c.setAlpha (e ? 1.0f : 0.28f); };
+    auto en = [] (juce::Component& c, bool e) { c.setEnabled (e); c.setVisible (e); };   // lo que no se usa desaparece (no se atenua)
+    auto enK = [&en] (Knob& k, bool e) { en (k.s, e); en (k.l, e); };
 
     en (typeBox, used); en (onBtn, used); en (deleteBtn, used);
-    en (knobs[kFreq].s, used);
-    en (knobs[kGain].s, used && ! isCut);
-    en (knobs[kQ].s,    used && (type == titq::Bell || type == titq::LowShelf || type == titq::HighShelf || type == titq::TiltShelf));
-    en (knobs[kSlope].s, used && (type == titq::LowShelf || type == titq::HighShelf || isCut));
+    enK (knobs[kFreq], used);
+    enK (knobs[kGain], used && ! isCut);
+    enK (knobs[kQ],    used && (type == titq::Bell || type == titq::LowShelf || type == titq::HighShelf || type == titq::TiltShelf));
+    enK (knobs[kSlope], used && (type == titq::LowShelf || type == titq::HighShelf || isCut));
 
     const bool extSel = proc.apvts.getRawParameterValue ("scsrc")->load() > 0.5f;
     scWarn.setVisible (extSel && ! proc.extScActive.load());
     for (int b = 0; b < titc::kNumBands; ++b)
-        bandButtons[(size_t) b].setAlpha (isBandUsed (b) ? 1.0f : 0.45f);
+        bandButtons[(size_t) b].setVisible (isBandUsed (b));   // las bandas sin crear no se ven; se crean haciendo clic en el grafico
 }
 
 bool TitCompEditor::isBandUsed (int b) const { return proc.apvts.getRawParameterValue (pid (b, "used"))->load() > 0.5f; }
@@ -464,6 +469,12 @@ void TitCompEditor::configureSlots (int mode)
         {   // recorrido de la ruleta = rango real del original en cada modo
             const juce::String id (sp.id);
             k.s.lo = k.s.hi = -1.0;
+            k.s.detent = (mode == AP && id == "apratio") ? 2 : 0;
+            k.s.steps.clear();
+            if (mode == VCA)       { if (id == "attack") k.s.steps = { 0.1, 0.3, 1.0, 3.0, 10.0, 30.0 };  if (id == "release") k.s.steps = { 100.0, 300.0, 600.0, 1200.0 };  if (id == "ratio") k.s.steps = { 2.0, 4.0, 10.0 }; }
+            else if ((mode == FET || mode == FETB) && id == "ratio") k.s.steps = { 4.0, 8.0, 12.0, 20.0 };
+            else if (mode == VARI && id == "release") k.s.steps = { 100.0, 200.0, 800.0, 1100.0, 1500.0, 2500.0 };
+            k.s.setMouseDragSensitivity ((k.s.detent != 0 || ! k.s.steps.empty()) ? 250 : 600);   // los mandos con pasos fijos se mueven mas rapido
             if (mode == VCA)       { if (id == "attack") { k.s.lo = 0.1;  k.s.hi = 30.0; }  if (id == "release") { k.s.lo = 100.0; k.s.hi = 1200.0; }  if (id == "ratio") { k.s.lo = 2.0; k.s.hi = 10.0; }  if (id == "thr") { k.s.lo = -15.0; k.s.hi = 15.0; } }
             else if (mode == FET || mode == FETB) { if (id == "attack") { k.s.lo = 0.02; k.s.hi = 0.8; }  if (id == "release") { k.s.lo = 50.0; k.s.hi = 1100.0; }  if (id == "ratio") { k.s.lo = 4.0; k.s.hi = 20.0; } }
             else if (mode == DXX) { if (id == "thr") { k.s.lo = -58.3; k.s.hi = -8.7; }  if (id == "out") { k.s.lo = -20.0; k.s.hi = 20.0; } }
@@ -480,7 +491,7 @@ void TitCompEditor::configureSlots (int mode)
             case 3: k.s.textFromValueFunction = [] (double ms)
                     { int best = 0; for (int j = 1; j < 6; ++j) if (std::abs (std::log (ms / tc[j])) < std::abs (std::log (ms / tc[best]))) best = j; return juce::String (best + 1); }; break;
             case 4: k.s.textFromValueFunction = [] (double db) { return juce::String (juce::jlimit (0.0, 100.0, (db + 24.0) / 48.0 * 100.0), 0); }; break;
-            case 5: k.s.textFromValueFunction = [] (double ms) { return juce::String (ms / 1000.0, 1) + " s"; }; break;
+            case 5: k.s.textFromValueFunction = [] (double ms) { return juce::String (ms / 1000.0, ms < 100.0 ? 2 : 1) + " s"; }; break;   // por debajo de 0.1 s se ven dos decimales (AP TIT llega a 0.05 s)
             case 7: k.s.textFromValueFunction = [] (double a)
                     {   // Attack del MU (5 posiciones medidas)
                         static const char* txt[] = { "1 fast", "2", "3", "4", "5 slow" };
@@ -824,8 +835,15 @@ void TitCompEditor::toggleAB()
 }
 
 // ---------- ratón ----------
+bool TitCompEditor::keyPressed (const juce::KeyPress& k)
+{   // Supr / Retroceso borra la banda del EQ seleccionada
+    if (k == juce::KeyPress::deleteKey || k == juce::KeyPress::backspaceKey) { deleteBand (selected); return true; }
+    return false;
+}
+
 void TitCompEditor::mouseDown (const juce::MouseEvent& e)
 {
+    grabKeyboardFocus();
     dragBand = -1;
     kneeHandle = -1;
     if (kneeArea().contains (e.position))
@@ -926,6 +944,24 @@ void TitCompEditor::mouseWheelMove (const juce::MouseEvent& e, const juce::Mouse
         const char* id = st.mode == DIG ? "dknee" : "knee";
         const double cur = (double) proc.apvts.getRawParameterValue (id)->load();
         setParamGesture (id, (float) juce::jlimit (0.0, st.mode == DIG ? 31.0 : 30.0, cur + (double) w.deltaY * 8.0));
+        return;
+    }
+    if (displayArea().contains (e.position))
+    {   // la rueda sobre el EQ cambia el slope de la banda bajo el cursor (o de la seleccionada): Low/High Cut de 6 en 6 dB/oct, shelf de 12 en 12
+        int b = findNode (e.position);
+        if (b < 0) b = selected;
+        if (b < 0 || ! isBandOn (b)) return;
+        const int type = juce::roundToInt (proc.apvts.getRawParameterValue (pid (b, "type"))->load());
+        const bool cut = (type == titq::LowCut || type == titq::HighCut), shelf = (type == titq::LowShelf || type == titq::HighShelf);
+        if (! cut && ! shelf) return;
+        slopeWheelAcc += w.deltaY * (w.isReversed ? -1.f : 1.f);
+        const int steps = (int) (slopeWheelAcc / 0.1f);
+        if (steps == 0) return;
+        slopeWheelAcc -= (float) steps * 0.1f;
+        const double step = cut ? 6.0 : 12.0, lo = step, hi = cut ? 96.0 : 96.0;
+        const double cur = (double) proc.apvts.getRawParameterValue (pid (b, "slope"))->load();
+        const double nv = juce::jlimit (lo, hi, std::round (cur / step) * step + (double) juce::jlimit (-2, 2, steps) * step);
+        setParamGesture (pid (b, "slope"), (float) nv);
         return;
     }
     juce::AudioProcessorEditor::mouseWheelMove (e, w);
