@@ -488,15 +488,40 @@ inline double gainReductionDb (double x, const Settings& s) noexcept
         const double Re = logTable (std::clamp (s.ratio, 1.5, 100.0), cx, cy, 8), over = x - s.thr;
         return std::clamp (over <= 0.0 ? 0.0 : over * (1.0 - 1.0 / Re), 0.0, std::max (0.0, s.range));
     }
-    if (s.mode == DIG && s.knee >= 30.95)
-    {   // TIT DIGITAL con el Knee al maximo ("inf"): rodilla infinita medida en el compresor de un channel strip con la rodilla al maximo (ratios 2/4/10/1000, umbral -30): la compresion empieza en
-        // el umbral y la pendiente de la curva pasa de 1 a 1/ratio de forma exponencial con el nivel sobre el umbral; la constante T depende de la ratio
-        // (error maximo 0.23 dB frente a las 4 curvas medidas). No hay rodilla dura.
+    if (s.mode == DIG)
+    {   // TIT DIGITAL: dos curvas medidas en el compresor de un channel strip, con la rodilla al minimo y al maximo (umbral -30; la curva depende de cuanto se pasa la senal del umbral), y el mando Knee
+        // (0..31) las mezcla. Maximo ("inf"): la compresion empieza en el umbral y la pendiente pasa de 1 a 1/ratio de forma exponencial; la constante T depende de la ratio (error maximo 0.23 dB frente a
+        // las 4 curvas medidas). Minimo: curva mas dura que la recta ideal, tabulada con ratio 2/4/10/1000 e interpolada en log(ratio). La mezcla usa una tabla medida en 5 posiciones del mando.
         const double over = x - s.thr;
         if (over <= 0.0) return 0.0;
         const double Rt = std::max (1.0, s.ratio), T = 7.176 + 14.812 * std::pow (Rt, -1.472);
-        const double out = over / Rt + (1.0 - 1.0 / Rt) * T * (1.0 - std::exp (-over / T));
-        return std::clamp (over - out, 0.0, std::max (0.0, s.range));
+        const double outMax = over / Rt + (1.0 - 1.0 / Rt) * T * (1.0 - std::exp (-over / T));
+        const double grMax = over - outMax;
+        const double t = std::clamp (s.knee / 31.0, 0.0, 1.0);
+        if (t >= 0.9985) return std::clamp (grMax, 0.0, std::max (0.0, s.range));
+        static const double kt[] = { 0.0, 1.0 / 6.0, 0.5, 5.0 / 6.0, 1.0 }, kw[] = { 0.0, 0.26, 0.62, 0.89, 1.0 };
+        int j = 0; while (j < 3 && t > kt[j + 1]) ++j;
+        const double w = kw[j] + (kw[j + 1] - kw[j]) * (t - kt[j]) / (kt[j + 1] - kt[j]);
+        static const double rr[] = { 2.0, 4.0, 10.0, 1000.0 };
+        static const double gm[4][16] = {
+            { 0.0, 1.28, 2.74, 4.17, 5.57, 6.95, 8.30, 9.63, 10.93, 12.20, 13.46, 14.69, 15.90, 17.10, 18.27, 19.44 },
+            { 0.0, 1.91, 4.07, 6.17, 8.21, 10.19, 12.11, 13.99, 15.82, 17.60, 19.35, 21.07, 22.75, 24.41, 26.05, 27.66 },
+            { 0.0, 2.28, 4.86, 7.34, 9.74, 12.06, 14.31, 16.49, 18.61, 20.68, 22.71, 24.69, 26.65, 28.58, 30.49, 32.37 },
+            { 0.0, 2.53, 5.37, 8.10, 10.73, 13.27, 15.72, 18.09, 20.40, 22.65, 24.86, 27.03, 29.16, 31.27, 33.36, 35.43 } };
+        auto curve = [&] (int c) noexcept
+        {   // reduccion a la rodilla minima para la ratio rr[c] con la senal "over" dB sobre el umbral (pasados 30 dB sigue con la pendiente del ultimo tramo)
+            const double pos = over * 0.5; const int i = std::min (14, (int) pos); const double f = pos - i;
+            return gm[c][i] + f * (gm[c][i + 1] - gm[c][i]);
+        };
+        double grMin;
+        if (Rt <= rr[0])  grMin = curve (0) * (1.0 - 1.0 / Rt) / (1.0 - 1.0 / rr[0]);
+        else
+        {
+            int c = 0; while (c < 2 && Rt > rr[c + 1]) ++c;
+            const double u = std::clamp (std::log (Rt / rr[c]) / std::log (rr[c + 1] / rr[c]), 0.0, 1.0);
+            grMin = curve (c) + u * (curve (c + 1) - curve (c));
+        }
+        return std::clamp (grMin + w * (grMax - grMin), 0.0, std::max (0.0, s.range));
     }
     if (s.mode == UP)
     {   // compresión ascendente limpia (digital): por debajo del umbral sube la señal hacia él (valor negativo = aumento de ganancia), por encima no toca nada;
