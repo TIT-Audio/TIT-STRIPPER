@@ -345,16 +345,18 @@ struct FetDist { double relMs, lpMs, asym, gain, g0; bool levelBased; double lvT
 inline FetDist fetDistFor (const Settings& s) noexcept
 {
     if (s.fetAll) return s.mode == FETB ? FetDist { 11.876, 112.70, 0.05013, 0.9501, 0.0, false, -28.7, 2.3 } : FetDist { 8.162, 119.2, 0.04488, 1.0766, 0.0, false, -23.4, 4.0 };   // puerta por nivel tambien en ALL: los originales distorsionan menos con poca entrada (FET: -11 dB a -30 dBFS, -3.5 a -24; FET B: -3.5 a -30)
-    if (s.mode == FET && s.ratio > 15.0)   // FET con el 20: ajustado a la rejilla de armonicos 2 a 5 del original (50 Hz - 5 kHz, -30..-3 dBFS): error medio 0.8 dB rms, antes 12 dB
-        return FetDist { 51.75054, 15.98605, 3.03409, 1.12421, 8.4209, true, -26.108, 4.26103 };
+    if (s.mode == FET && s.ratio > 15.0)   // FET con el 20: ajustado a la rejilla de armonicos 2 a 5 del original (50 Hz - 5 kHz, -30..-3 dBFS) con las capturas de Input 21 / Output 46.57 (error 1.9 dB rms, antes 3.5)
+        return FetDist { 51.822, 13.837, 57.952, 1.1488, 0.844, true, 14.919, 1.2565 };   // puerta por nivel mas dura y g0 bajo: a -30 dBFS tras un tono fuerte quedaba reduccion de ganancia residual del balistico y se modulaba (100 Hz: H2 -42 dBc frente a -65 del original); ajustado con la secuencia completa de tonos (los 4 rangos bajos de -30 a -24)
+    if (s.mode == FETB && s.ratio > 15.0)   // FET B con el 20: igual, con Input 22 / Output 48 (error 1.3 dB rms, antes 3.6); el Output llega a 48, unos 6 dB menos que el original
+        return FetDist { 27.411, 10.067, 0.071784, 0.85052, 4.5539, true, -21.806, 6.0785 };
     return s.mode == FETB ? FetDist { 36.125, 5.6396, 0.07331, 0.7962, 1.7063, true, -21.769, 3.8417 } : FetDist { 46.139, 6.3358, 0.06991, 1.0997, 8.3416, true, -26.108, 2.9563 };
 }
 struct FetColor { double c1, c2, c3, ripK, asym; };
 inline bool fetHigh (const Settings& s) noexcept { return (s.mode == FET || s.mode == FETB) && (s.fetAll || s.ratio > 15.0); }
 inline FetColor fetColor (const Settings& s) noexcept
 {
-    if (s.mode == FETB) return s.fetAll ? FetColor { 0.01147, 0.00205, 0.00032, 0.0372, 1.0 } : FetColor { 0.00336, 0.00336, 0.00556, 0.0206, 0.933 };
-    return s.fetAll ? FetColor { 0.01187, 0.02243, 0.0262, 0.0628, 1.0 } : (s.ratio > 15.0 ? FetColor { 0.0, 0.00815, 0.02248, 0.0177, 1.0 } : FetColor { 0.0105, 0.00751, 0.01953, 0.0177, 1.0 });
+    if (s.mode == FETB) return s.fetAll ? FetColor { 0.01147, 0.00205, 0.00032, 0.0372, 1.0 } : FetColor { 0.0029735, 0.0060694, 0.022683, 0.0206, 0.933 };
+    return s.fetAll ? FetColor { 0.01187, 0.02243, 0.0262, 0.0628, 1.0 } : (s.ratio > 15.0 ? FetColor { 0.010982, 0.0044091, 0.023497, 0.0177, 1.0 } : FetColor { 0.0105, 0.00751, 0.01953, 0.0177, 1.0 });
 }
 
 // ---- Color: saturación / timbre de cada compresor (medido con tonos de 100 Hz, 1 kHz y 5 kHz a -30..0 dBFS; apagado por defecto) ----
